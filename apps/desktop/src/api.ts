@@ -1,0 +1,142 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  BundleImportSummary,
+  ClientSettings,
+  CurrentPublication,
+  IdentityStatus,
+  OutboxItem,
+  Publication,
+  PublishInput,
+  PublishResult,
+  RelayConfig,
+  RelayDeliveryReport,
+  RelayInfo,
+  RelaySyncReport,
+  RelayTransport,
+} from "./types";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export const api = {
+  getIdentityStatus: () => invoke<IdentityStatus>("get_identity_status"),
+  generateIdentity: (label: string, passphrase?: string) =>
+    invoke<IdentityStatus>("generate_identity", {
+      label,
+      passphrase: passphrase || null,
+    }),
+  importIdentity: (seedHex: string, label: string, passphrase?: string) =>
+    invoke<IdentityStatus>("import_identity", {
+      seedHex,
+      label,
+      passphrase: passphrase || null,
+    }),
+  switchProfile: (pubkey: string) =>
+    invoke<IdentityStatus>("switch_profile", { pubkey }),
+  unlockIdentity: (passphrase: string, pubkey?: string) =>
+    invoke<IdentityStatus>("unlock_identity", {
+      pubkey: pubkey || null,
+      passphrase,
+    }),
+  lockIdentity: (pubkey?: string) =>
+    invoke<IdentityStatus>("lock_identity", { pubkey: pubkey || null }),
+  renameProfile: (pubkey: string, label: string) =>
+    invoke<IdentityStatus>("rename_profile", { pubkey, label }),
+  deleteProfile: (pubkey: string) =>
+    invoke<IdentityStatus>("delete_profile", { pubkey }),
+  exportIdentitySeed: (pubkey?: string) =>
+    invoke<string>("export_identity_seed", { pubkey: pubkey || null }),
+
+  getSettings: () => invoke<ClientSettings>("get_settings"),
+  saveSettings: (settings: ClientSettings) =>
+    invoke<ClientSettings>("save_settings", { settings }),
+
+  listRelays: () => invoke<RelayConfig[]>("list_relays"),
+  addRelay: (name: string, baseUrl: string, transport?: RelayTransport) =>
+    invoke<RelayConfig>("add_relay", {
+      name,
+      baseUrl,
+      transport: transport || null,
+    }),
+  removeRelay: (id: number) => invoke<boolean>("remove_relay", { id }),
+  setRelayEnabled: (id: number, enabled: boolean) =>
+    invoke<void>("set_relay_enabled", { id, enabled }),
+  probeRelayInfo: (baseUrl: string) =>
+    invoke<RelayInfo>("probe_relay_info", { baseUrl }),
+
+  listPublications: (params: {
+    includeWithdrawn: boolean;
+    topic?: string;
+    language?: string;
+    signer?: string;
+  }) =>
+    invoke<CurrentPublication[]>("list_publications", {
+      includeWithdrawn: params.includeWithdrawn,
+      topic: params.topic || null,
+      language: params.language || null,
+      signer: params.signer || null,
+    }),
+  listPublicationRevisions: (signer: string, publication: string) =>
+    invoke<Publication[]>("list_publication_revisions", {
+      signer,
+      publication,
+    }),
+  listOutbox: () => invoke<OutboxItem[]>("list_outbox"),
+
+  publishPublication: (input: PublishInput) =>
+    invoke<PublishResult>("publish_publication", { input }),
+  withdrawPublication: (publication: string, offlineOnly: boolean) =>
+    invoke<PublishResult>("withdraw_publication", {
+      publication,
+      offlineOnly,
+    }),
+  retryOutbox: () => invoke<RelayDeliveryReport[]>("retry_outbox"),
+  syncAllRelays: () => invoke<RelaySyncReport[]>("sync_all_relays"),
+
+  exportBundleString: () => invoke<string>("export_bundle_string"),
+  importBundleString: (ndjson: string) =>
+    invoke<BundleImportSummary>("import_bundle_string", { ndjson }),
+};
+
+export function shortHex(hex: string, head = 8, tail = 6): string {
+  if (hex.length <= head + tail + 3) return hex;
+  return `${hex.slice(0, head)}…${hex.slice(-tail)}`;
+}
+
+export function formatUnixTime(ts: number): string {
+  if (!ts) return "—";
+  try {
+    return new Date(ts * 1000).toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return String(ts);
+  }
+}
+
+export function isSafeHttpUrl(raw?: string): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export function redactRelayDisplay(rawUrl: string, transport: RelayTransport): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (transport === "stealth-https" && parsed.pathname.replace(/\//g, "").length > 0) {
+      return `${parsed.origin}/<secret-path>`;
+    }
+    return rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}

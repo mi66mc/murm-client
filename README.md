@@ -1,0 +1,153 @@
+# murm-client
+
+**Local-first, privacy-hardened client for the [Murm protocol](https://github.com/mi66mc/mips) (`publications-test-v1`, MIP-01 through MIP-09).**
+
+Built as a modular Rust workspace (`murm-core` + `murm-cli` + responsive **Tauri v2** desktop & mobile-ready application) with zero external network requests from the UI layer, local Ed25519 multi-profile key custody, SQLite caching, offline `.murm` bundles, and fail-closed Tor SOCKS5 routing.
+
+---
+
+## Highlights
+
+- **Strict Protocol Compliance (`MIP-01` – `MIP-04`)**
+  - Custom strict JSON parser rejecting duplicate object keys at any depth, floating-point numbers, lone UTF-16 surrogates, and out-of-range integers outside `-(2^53 - 1) ..= (2^53 - 1)` without lossy floating-point conversion.
+  - Exact RFC 8785 **JCS UTF-16** canonicalization, SHA-256 event ID computation, and RFC 8032 **Ed25519** signing/verification with `"murm-event-v1\0"` domain separation.
+  - Full `kind: 1` publication support: stable slugs, immutable complete revisions, structured `header.references`, withdrawals (`status: "withdrawn"`, `content: null`), restoration, deterministic `view: current` conflict resolution, and local anti-rollback high-water state.
+- **Permissionless Proof-of-Work (`MIP-02`, `MIP-03`)**
+  - Multi-threaded native Rust miner for both **event-bound `header.pow`** and **submission-bound `Murm-Pow`** (`"murm-pow-v1\0"`), automatically handling `422 pow_required` relay challenges off the UI thread.
+- **Multi-Profile Local Key Custody (`MIP-08`)**
+  - Store and switch between multiple independent Ed25519 signing identities (`identities/<pubkey>.json`).
+  - Optional passphrase encryption on disk using **Argon2id + XChaCha20-Poly1305** with zeroizing in-memory key storage (`zeroize`), independent per-profile lock/unlock, and explicit separation between public `signer` IDs and secret backup seeds.
+- **Anti-Censorship & Fail-Closed Privacy (`MIP-06`, `MIP-09`)**
+  - Supports clearnet **HTTPS**, disposable **`stealth-https`** capability-path bridges (preserving secret prefixes on requests while redacting them in logs/UI), and Tor v3 **`.onion`** core relays.
+  - **Fail-closed SOCKS5 (`socks5h://`)** with remote DNS resolution and HTTP `3xx` redirects disabled — never silently falls back to direct clearnet on proxy failure.
+  - **Offline-first outbox queue** and streaming line-by-line **`.murm` NDJSON** bundle export/import (`application/x-murm-bundle+ndjson`) with strict byte/line bounds and per-line cryptographic verification.
+  - **Hardened WebView:** strict Tauri CSP (`connect-src 'none'; img-src 'self' data:`), zero raw HTML rendering (XSS-safe CommonMark + GFM tables + footnotes + math + clickable `[@id]` citations), and automatic blocking of external Markdown images to prevent reader IP leaks.
+- **Responsive Desktop & Mobile-Ready UI**
+  - Master-detail editorial layout on desktop (`>= 900px`) with quick sidebar profile switcher and privacy mode indicator; single-pane flow with bottom tab bar and safe-area insets on narrow/mobile screens (`< 900px`), plus light/dark/system themes.
+  - `src-tauri` already exposes `#[cfg_attr(mobile, tauri::mobile_entry_point)]` for Tauri v2 mobile targets.
+
+---
+
+## Repository Layout
+
+```text
+murm-client/
+├── Cargo.toml                        # Rust workspace root
+├── crates/
+│   ├── murm-core/                    # Reusable pure-Rust protocol SDK
+│   │   ├── src/
+│   │   │   ├── json.rs               # Strict MIP-01 JSON parser & RFC 8785 JCS UTF-16 serializer
+│   │   │   ├── event.rs              # MIP-01 envelope & MIP-02 SHA-256 / Ed25519 signing
+│   │   │   ├── pow.rs                # Multi-threaded event-bound & submission-bound PoW miner
+│   │   │   ├── publication.rs        # MIP-04 kind:1 validation & view:current resolution
+│   │   │   ├── keys.rs               # Multi-profile Ed25519 keystore (Argon2id + XChaCha20-Poly1305)
+│   │   │   ├── store.rs              # Local SQLite cache, high-water state, cursors, outbox
+│   │   │   ├── transport.rs          # MIP-03 HTTP client, stealth-https, fail-closed SOCKS5/.onion
+│   │   │   └── bundle.rs             # MIP-06 streaming .murm NDJSON import/export
+│   │   └── tests/protocol_vectors.rs # Rejection vectors, MIP-04 lifecycle, PoW, bundles, fail-closed
+│   └── murm-cli/                     # Minimal CLI sharing the same local SQLite & profiles
+└── apps/
+    └── desktop/                      # Responsive Tauri v2 + React + TypeScript application
+        ├── src/                      # Safe CommonMark renderer, Feed, Reader, Composer, Relays, Identities, Settings
+        └── src-tauri/                # Tauri v2 commands & strict CSP configuration
+```
+
+---
+
+## Prerequisites
+
+- **Rust** toolchain (`rustc` / `cargo` — edition 2024)
+- **Node.js** (18+) & **npm**
+- Platform prerequisites for [Tauri v2](https://v2.tauri.app/start/prerequisites/) (e.g. MSVC Build Tools + WebView2 on Windows, WebKitGTK on Linux, Xcode Command Line Tools on macOS)
+- *(Optional)* A running Tor SOCKS5 proxy (e.g. `127.0.0.1:9050` or Tor Browser on `127.0.0.1:9150`) for `.onion` relays or Tor Fail-Closed mode
+- *(Optional)* A running [`murm-relay`](https://github.com/mi66mc/murm-relay) instance to publish and sync against
+
+---
+
+## Quick Start
+
+### 1. Run the Tauri App (Desktop)
+
+```bash
+cd apps/desktop
+npm install
+npm run tauri dev
+```
+
+Inside the app:
+1. Open **Identity & .murm** to create (or import) one or more Ed25519 signing profiles.
+2. Open **Relays** to add a local `murm-relay` (e.g. `http://127.0.0.1:8080`), a `stealth-https` bridge, or a `.onion` core relay, and inspect `/info`.
+3. Open **Privacy & Settings** to enable **Tor Fail-Closed Mode**, tune PoW limits, or configure timestamp coarsening.
+4. Click **New Publication** to draft, preview, sign, and publish (or save offline and export as a `.murm` bundle).
+
+### 2. Use the Minimal CLI
+
+Both `murm-cli` and the Tauri app share the same OS local data directory (`murm.db` and `identities/`).
+
+```bash
+# Create or import signing profiles
+cargo run -p murm-cli -- keygen --label personal
+cargo run -p murm-cli -- keygen --label work
+cargo run -p murm-cli -- profiles
+cargo run -p murm-cli -- use personal
+cargo run -p murm-cli -- whoami
+
+# Configure and inspect a relay
+cargo run -p murm-cli -- relay add http://127.0.0.1:8080 --name local
+cargo run -p murm-cli -- relay info http://127.0.0.1:8080
+
+# Publish, revise, or withdraw a kind:1 publication
+cargo run -p murm-cli -- publish hello-murm \
+  --title "Hello Murm" \
+  --topics intro,murm \
+  --language en \
+  --body "# Hello\n\nSigned locally with Ed25519."
+
+cargo run -p murm-cli -- withdraw hello-murm
+
+# Sync from all enabled relays and list local view:current cache
+cargo run -p murm-cli -- sync
+cargo run -p murm-cli -- list
+
+# Export / import offline .murm NDJSON bundles
+cargo run -p murm-cli -- bundle export backup.murm
+cargo run -p murm-cli -- bundle import backup.murm
+```
+
+Set `MURM_PASSPHRASE` (or pass `--passphrase`) when encrypting or unlocking passphrase-protected profiles via CLI.
+
+---
+
+## Testing & Verification
+
+```bash
+# Run murm-core unit tests and MIP-01..09 protocol vectors
+cargo test -p murm-core
+
+# Type-check the full Rust workspace (core + CLI + Tauri backend)
+cargo check --workspace
+
+# Type-check and build the frontend bundle
+cd apps/desktop
+npm run build
+```
+
+---
+
+## Security & Privacy Notes
+
+- **Truthful local guarantees:** Signatures prove integrity and control of the signing key, not content truth or global relay replication (`MIP-05`).
+- **No silent clearnet fallback:** When **Tor Fail-Closed Mode** is enabled—or whenever targeting any `.onion` host—requests are forced through `socks5h://` (remote DNS over Tor) with redirects disabled. If the proxy is unavailable, the request fails closed and local events remain queued in the offline outbox.
+- **No external media leaks:** Markdown `![alt](url)` references are never fetched automatically; the reader displays a privacy placeholder with a copy-URL action instead.
+- **Draft status:** The Murm protocol MIPs are currently in `draft` status. Do not treat this early MVP as a security-audited release.
+
+---
+
+## Related Repositories
+
+- **Protocol Specifications:** [`mi66mc/mips`](https://github.com/mi66mc/mips)
+- **Reference Relay & Stealth Bridge:** [`mi66mc/murm-relay`](https://github.com/mi66mc/murm-relay)
+
+## License
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for full terms.

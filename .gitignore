@@ -1,0 +1,25 @@
+# Rust / Cargo
+/target
+Cargo.lock
+
+# Node / Frontend
+node_modules/
+apps/desktop/dist/
+apps/desktop/.vite/
+
+# Tauri build artifacts
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/target/
+
+# Local data / keys / SQLite
+*.db
+*.db-shm
+*.db-wal
+*.key
+*.murm
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
