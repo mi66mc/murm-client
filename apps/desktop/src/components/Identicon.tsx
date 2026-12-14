@@ -21,10 +21,9 @@ export const Identicon: React.FC<IdenticonProps> = React.memo(({
     return parseInt(clean.slice(idx, idx + 2), 16) || 0;
   };
 
-  // Pick a refined editorial hue & muted saturation from the first bytes
-  const hue = Math.round((byteAt(0) / 255) * 360);
-  const fg = `hsl(${hue}, 44%, 44%)`;
-  const bg = `hsl(${hue}, 32%, 92%)`;
+  // Monochrome high-contrast editorial identicon adapting to current theme tokens
+  const fg = "var(--text)";
+  const bg = "var(--surface-subtle)";
 
   // 5x5 horizontally symmetric matrix (15 bits from bytes 2..4)
   const cells: Array<{ x: number; y: number }> = [];
