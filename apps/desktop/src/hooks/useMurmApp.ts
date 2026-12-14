@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, isTauriRuntime, shortHex } from "../api";
 import {
   type AdvancedFilterState,
@@ -49,6 +49,8 @@ export function useMurmApp() {
   });
 
   const [identity, setIdentity] = useState<IdentityStatus>(EMPTY_IDENTITY);
+  const identityRef = useRef<IdentityStatus>(EMPTY_IDENTITY);
+  const didBootRef = useRef(false);
   const [settings, setSettings] = useState<ClientSettings>(DEFAULT_SETTINGS);
   const [relays, setRelays] = useState<RelayConfig[]>([]);
 
@@ -119,7 +121,7 @@ export function useMurmApp() {
   const loadCollections = useCallback(
     async (idSnapshot?: IdentityStatus) => {
       if (!isTauriRuntime()) return;
-      const activeId = idSnapshot ?? identity;
+      const activeId = idSnapshot ?? identityRef.current;
       const feedFilters: ProtocolFilter[] =
         appliedLocalFilters.length > 0
           ? appliedLocalFilters
@@ -163,7 +165,7 @@ export function useMurmApp() {
       setOutbox(queued);
       setAuthorProfiles(profilesMap);
     },
-    [identity, appliedLocalFilters, appliedLocalView, appliedLocalLimit, showAllMyProfiles]
+    [appliedLocalFilters, appliedLocalView, appliedLocalLimit, showAllMyProfiles]
   );
 
   const loadAll = useCallback(async () => {
@@ -174,6 +176,7 @@ export function useMurmApp() {
         api.getSettings(),
         api.listRelays(),
       ]);
+      identityRef.current = idStatus;
       setIdentity(idStatus);
       setSettings(cfg);
       setRelays(relayList);
@@ -183,11 +186,20 @@ export function useMurmApp() {
     }
   }, [loadCollections, notify]);
 
+  // Initial load once on mount (never re-triggered by setIdentity)
   useEffect(() => {
+    if (didBootRef.current) return;
+    didBootRef.current = true;
     loadAll();
   }, [loadAll]);
 
+  // Reload collections only when local filter/view/scope controls change after initial boot
+  const filterEffectReadyRef = useRef(false);
   useEffect(() => {
+    if (!filterEffectReadyRef.current) {
+      filterEffectReadyRef.current = true;
+      return;
+    }
     loadCollections().catch((err) => notify(String(err), true));
   }, [loadCollections, notify]);
 
@@ -474,6 +486,7 @@ export function useMurmApp() {
   const handleQuickSwitchProfile = async (pubkey: string) => {
     try {
       const updated = await api.switchProfile(pubkey);
+      identityRef.current = updated;
       setIdentity(updated);
       await loadCollections(updated);
       notify(`Active profile: ${updated.label ?? shortHex(pubkey, 6, 4)}`);
