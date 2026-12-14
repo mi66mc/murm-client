@@ -74,6 +74,8 @@
   gap: 2px;
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translateZ(0);
 }
 
 .nav-group-label {
@@ -316,6 +318,9 @@
 .single-pane {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  will-change: scroll-position;
+  transform: translateZ(0);
   padding: 24px 32px 84px;
   max-width: 880px;
   width: 100%;

@@ -4,8 +4,7 @@
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: rgba(12, 12, 11, 0.56);
-  backdrop-filter: blur(4px);
+  background: rgba(12, 12, 11, 0.62);
   display: grid;
   place-items: center;
   padding: 20px;
@@ -99,6 +98,9 @@
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  will-change: scroll-position;
+  transform: translateZ(0);
   padding: 28px 40px 36px;
   background: var(--surface);
 }
@@ -179,6 +181,9 @@
   border-left: 1px solid var(--border);
   background: var(--bg);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  will-change: scroll-position;
+  transform: translateZ(0);
   padding: 16px;
   display: flex;
   flex-direction: column;

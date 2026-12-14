@@ -58,6 +58,9 @@
 .reader-scroll {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  will-change: scroll-position;
+  transform: translateZ(0);
   padding: 38px 36px 84px;
 }
 
