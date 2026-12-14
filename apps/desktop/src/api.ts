@@ -1,17 +1,28 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AuthorProfile,
   BundleImportSummary,
   ClientSettings,
+  Comment,
   CurrentPublication,
+  DelegationsOverview,
+  DiscoverRelaysResponse,
   FetchByIdResult,
+  FetchCommentsResponse,
   IdentityStatus,
   LocalDraft,
   LocalQueryOptions,
   OutboxItem,
   Publication,
+  PublishCommentInput,
+  PublishDelegationInput,
   PublishInput,
+  PublishProfileInput,
+  PublishRelayListInput,
   PublishResult,
+  PublishRevocationInput,
   QueryResultItem,
+  RelayAnnouncement,
   RelayConfig,
   RelayDeliveryReport,
   RelayInfo,
@@ -21,6 +32,7 @@ import type {
   RelayTransport,
   SaveDraftInput,
   StarredKey,
+  UserRelayList,
 } from "./types";
 
 export function isTauriRuntime(): boolean {
@@ -124,6 +136,54 @@ export const api = {
       eventId,
       relayId: relayId ?? null,
     }),
+
+  // MIP-11 Profiles & Comments
+  getAuthorProfilesMap: () =>
+    invoke<Record<string, AuthorProfile>>("get_author_profiles_map"),
+  publishProfile: (input: PublishProfileInput) =>
+    invoke<PublishResult>("publish_profile", { input }),
+  withdrawProfile: (offlineOnly: boolean) =>
+    invoke<PublishResult>("withdraw_profile", { offlineOnly }),
+  listComments: (rootId: string, includeWithdrawn = false) =>
+    invoke<Comment[]>("list_comments", { rootId, includeWithdrawn }),
+  fetchCommentsFromRelays: (rootId: string) =>
+    invoke<FetchCommentsResponse>("fetch_comments_from_relays", { rootId }),
+  publishComment: (input: PublishCommentInput) =>
+    invoke<PublishResult>("publish_comment", { input }),
+  withdrawComment: (
+    comment: string,
+    replyTo: string,
+    root: string | null,
+    offlineOnly: boolean
+  ) =>
+    invoke<PublishResult>("withdraw_comment", {
+      comment,
+      replyTo,
+      root,
+      offlineOnly,
+    }),
+
+  // MIP-06 Discovery & User Relay List
+  discoverRelays: (relayId?: number | null) =>
+    invoke<DiscoverRelaysResponse>("discover_relays", {
+      relayId: relayId ?? null,
+    }),
+  listDiscoveredRelays: () =>
+    invoke<RelayAnnouncement[]>("list_discovered_relays"),
+  getUserRelayList: (pubkey?: string | null) =>
+    invoke<UserRelayList | null>("get_user_relay_list", {
+      pubkey: pubkey ?? null,
+    }),
+  publishUserRelayList: (input: PublishRelayListInput) =>
+    invoke<PublishResult>("publish_user_relay_list", { input }),
+
+  // MIP-10 Delegations & Revocations
+  listDelegationsState: () =>
+    invoke<DelegationsOverview>("list_delegations_state"),
+  publishDelegation: (input: PublishDelegationInput) =>
+    invoke<PublishResult>("publish_delegation", { input }),
+  publishRevocation: (input: PublishRevocationInput) =>
+    invoke<PublishResult>("publish_revocation", { input }),
 };
 
 export function shortHex(hex: string, head = 8, tail = 6): string {

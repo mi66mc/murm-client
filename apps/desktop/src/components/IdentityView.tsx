@@ -1,18 +1,22 @@
 import React, { useRef, useState } from "react";
 import { Download, KeyRound, Plus, Upload } from "lucide-react";
 import { api } from "../api";
-import type { BundleImportSummary, IdentityStatus } from "../types";
+import type { AuthorProfile, BundleImportSummary, IdentityStatus } from "../types";
 import { ActiveProfileCard } from "./ActiveProfileCard";
+import { DelegationCard } from "./DelegationCard";
 import { ProfileListCard } from "./ProfileListCard";
+import { PublicProfileCard } from "./PublicProfileCard";
 
 interface IdentityViewProps {
   identity: IdentityStatus;
+  authorProfiles: Record<string, AuthorProfile>;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
 export const IdentityView: React.FC<IdentityViewProps> = ({
   identity,
+  authorProfiles,
   onRefresh,
   onNotify,
 }) => {
@@ -107,6 +111,19 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
       </div>
 
       <ActiveProfileCard
+        identity={identity}
+        onRefresh={onRefresh}
+        onNotify={onNotify}
+      />
+
+      <PublicProfileCard
+        identity={identity}
+        profile={identity.pubkey ? authorProfiles[identity.pubkey] ?? null : null}
+        onRefresh={onRefresh}
+        onNotify={onNotify}
+      />
+
+      <DelegationCard
         identity={identity}
         onRefresh={onRefresh}
         onNotify={onNotify}

@@ -9,6 +9,7 @@ import { type PostsSection, pubItemKey, starKey } from "../components/FeedView";
 import type { ThemeMode } from "../components/SettingsView";
 import type { NavTab } from "../components/Sidebar";
 import type {
+  AuthorProfile,
   ClientSettings,
   IdentityStatus,
   LocalDraft,
@@ -57,6 +58,7 @@ export function useMurmApp() {
   const [starredKeys, setStarredKeys] = useState<StarredKey[]>([]);
   const [drafts, setDrafts] = useState<LocalDraft[]>([]);
   const [outbox, setOutbox] = useState<OutboxItem[]>([]);
+  const [authorProfiles, setAuthorProfiles] = useState<Record<string, AuthorProfile>>({});
 
   const [searchQuery, setSearchQuery] = useState("");
   const [showAllMyProfiles, setShowAllMyProfiles] = useState(false);
@@ -129,7 +131,7 @@ export function useMurmApp() {
           ? [activeId.pubkey]
           : [];
 
-      const [feedRes, myRes, starredRes, starsList, draftList, queued] =
+      const [feedRes, myRes, starredRes, starsList, draftList, queued, profilesMap] =
         await Promise.all([
           api.queryLocalPublications({
             filters: feedFilters,
@@ -150,6 +152,7 @@ export function useMurmApp() {
           api.listStarredKeys(),
           api.listDrafts(),
           api.listOutbox(),
+          api.getAuthorProfilesMap(),
         ]);
 
       setFeedItems(feedRes);
@@ -158,6 +161,7 @@ export function useMurmApp() {
       setStarredKeys(starsList);
       setDrafts(draftList);
       setOutbox(queued);
+      setAuthorProfiles(profilesMap);
     },
     [identity, appliedLocalFilters, appliedLocalView, appliedLocalLimit, showAllMyProfiles]
   );
@@ -494,6 +498,7 @@ export function useMurmApp() {
     starredSet,
     drafts,
     outbox,
+    authorProfiles,
     searchQuery,
     setSearchQuery,
     showAllMyProfiles,

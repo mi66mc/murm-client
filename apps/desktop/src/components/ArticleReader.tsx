@@ -14,26 +14,31 @@ import {
 } from "lucide-react";
 import { api, formatUnixTime, isSafeHttpUrl, shortHex } from "../api";
 import { SafeMarkdown } from "../markdown";
-import type { Publication, QueryResultItem } from "../types";
+import type { AuthorProfile, Publication, QueryResultItem } from "../types";
+import { CommentsSection } from "./CommentsSection";
 
 interface ArticleReaderProps {
   item: QueryResultItem;
   activePubkey: string | null;
+  authorProfiles: Record<string, AuthorProfile>;
   isStarred: boolean;
   onToggleStar: (signer: string, publication: string) => void;
   onBack?: () => void;
   onEdit: (pub: Publication) => void;
   onWithdraw: (publication: string) => void;
+  onNotify: (msg: string, isError?: boolean) => void;
 }
 
 export const ArticleReader: React.FC<ArticleReaderProps> = ({
   item,
   activePubkey,
+  authorProfiles,
   isStarred,
   onToggleStar,
   onBack,
   onEdit,
   onWithdraw,
+  onNotify,
 }) => {
   const [revisions, setRevisions] = useState<Publication[]>([]);
   const [selectedId, setSelectedId] = useState<string>(item.current.event_id);
@@ -62,7 +67,11 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
   const activePub =
     revisions.find((r) => r.event_id === selectedId) ?? item.current;
   const latestPub = revisions[0] ?? item.current;
-  const isOwner = activePubkey !== null && activePubkey === activePub.signer;
+  const authorKey = activePub.logical_author || activePub.signer;
+  const authorProfile = authorProfiles[authorKey];
+  const isOwner =
+    activePubkey !== null &&
+    (activePubkey === authorKey || activePubkey === activePub.signer);
   const isViewingHistorical = activePub.event_id !== latestPub.event_id;
 
   const handleCopyEventId = () => {
@@ -207,8 +216,24 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
             {activePub.summary && <p className="article-summary">{activePub.summary}</p>}
 
             <div className="article-meta">
-              <span title={activePub.signer}>
-                Signer: <code>{shortHex(activePub.signer, 10, 6)}</code>
+              <span title={authorKey}>
+                {authorProfile?.display_name && (
+                  <>
+                    <strong>{authorProfile.display_name}</strong>{" "}
+                  </>
+                )}
+                {authorProfile?.name && (
+                  <span className="muted-sm">@{authorProfile.name} </span>
+                )}
+                <code>{shortHex(authorKey, 10, 6)}</code>
+                {activePub.delegation_id && (
+                  <span
+                    className="status-pill is-ok"
+                    title={`Signed by delegated device ${activePub.signer}`}
+                  >
+                    delegated
+                  </span>
+                )}
                 {isOwner && <em className="you-tag">you</em>}
               </span>
               <span>Declared: {formatUnixTime(activePub.created_at)}</span>
@@ -290,6 +315,12 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
               </ol>
             </section>
           )}
+          <CommentsSection
+            rootEventId={activePub.event_id}
+            activePubkey={activePubkey}
+            authorProfiles={authorProfiles}
+            onNotify={onNotify}
+          />
         </div>
       </div>
     </article>

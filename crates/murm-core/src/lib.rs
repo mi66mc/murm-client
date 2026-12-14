@@ -1,10 +1,13 @@
 pub mod bundle;
+pub mod delegation;
+pub mod discovery;
 pub mod error;
 pub mod event;
 pub mod json;
 pub mod keys;
 pub mod pow;
 pub mod publication;
+pub mod social;
 pub mod store;
 pub mod transport;
 

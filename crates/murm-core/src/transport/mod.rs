@@ -6,12 +6,13 @@ use std::time::Duration;
 use reqwest::header::{CONTENT_TYPE, IF_NONE_MATCH};
 use reqwest::{Client, Proxy, StatusCode, redirect};
 
+use crate::discovery::{KIND_RELAY_ANNOUNCEMENT, parse_relay_announcement};
 use crate::error::CoreError;
-use crate::event::Event;
+use crate::event::{Event, is_lower_hex, validate_known_kind};
 use crate::json::{DEFAULT_MAX_JSON_DEPTH, JsonValue, parse_strict_json};
 use crate::pow::mine_submission_pow;
-use crate::publication::{KIND_PUBLICATION, parse_publication};
-use crate::store::ClientSettings;
+use crate::publication::PublicationStatus;
+use crate::store::{ClientSettings, unix_now};
 
 pub use helpers::{compute_filter_hash, normalize_socks5h_proxy, redact_url_for_display};
 use helpers::{extract_int_array, extract_str_array, parse_error_response, read_bounded_body};
@@ -106,9 +107,26 @@ impl RelayClient {
             )));
         }
 
+        let relay_pubkey = obj
+            .get("relay_pubkey")
+            .and_then(JsonValue::as_str)
+            .filter(|pk| is_lower_hex(pk, 64))
+            .map(ToString::to_string);
+
+        let features = obj.get("features").and_then(JsonValue::as_object);
+        let supports_relay_announcements = features
+            .and_then(|f| f.get("relay_announcements"))
+            .and_then(JsonValue::as_bool)
+            .unwrap_or(false);
+        let supports_delegation = features
+            .and_then(|f| f.get("delegation"))
+            .and_then(JsonValue::as_bool)
+            .unwrap_or(false);
+
         Ok(RelayInfo {
             protocol,
             versions: extract_int_array(obj.get("versions")),
+            relay_pubkey,
             profiles: extract_str_array(obj.get("profiles")),
             accepted_kinds: extract_int_array(obj.get("accepted_kinds")),
             validated_kinds: extract_int_array(obj.get("validated_kinds")),
@@ -116,8 +134,57 @@ impl RelayClient {
                 .get("accept_unknown_kinds")
                 .and_then(JsonValue::as_bool)
                 .unwrap_or(false),
+            supports_relay_announcements,
+            supports_delegation,
             raw_json: String::from_utf8_lossy(&body).to_string(),
         })
+    }
+
+    /// `GET /relays` — fetches and cryptographically verifies public `kind: 4` relay announcements (MIP-06).
+    /// Rejects malformed, withdrawn, or expired announcements without failing the whole list on a single bad entry.
+    pub async fn get_relays(&self) -> Result<Vec<Event>, CoreError> {
+        let resp = self
+            .http
+            .get(self.endpoint("/relays"))
+            .send()
+            .await
+            .map_err(|e| self.wrap_net_err("GET /relays", e))?;
+
+        let status = resp.status();
+        let body = read_bounded_body(resp).await?;
+        if !status.is_success() {
+            return Err(parse_error_response(status, &body, &self.safe_label));
+        }
+
+        let strict = parse_strict_json(&body, DEFAULT_MAX_JSON_DEPTH)?;
+        let obj = strict.as_object().ok_or_else(|| {
+            CoreError::Transport("GET /relays returned non-object JSON".to_string())
+        })?;
+        let relays_arr = obj
+            .get("relays")
+            .and_then(JsonValue::as_array)
+            .ok_or_else(|| {
+                CoreError::Transport("GET /relays response missing 'relays' array".to_string())
+            })?;
+
+        let now = unix_now();
+        let mut verified = Vec::with_capacity(relays_arr.len());
+        for ev_val in relays_arr {
+            let Ok(ev) = Event::from_json_value(ev_val) else {
+                continue;
+            };
+            if ev.kind != KIND_RELAY_ANNOUNCEMENT {
+                continue;
+            }
+            let Ok(parsed) = parse_relay_announcement(&ev) else {
+                continue;
+            };
+            if parsed.status != PublicationStatus::Published || parsed.expires_at <= now {
+                continue;
+            }
+            verified.push(ev);
+        }
+        Ok(verified)
     }
 
     /// `POST /events` with an optional `Murm-Pow: <challenge>:<nonce>` header.
@@ -359,9 +426,7 @@ fn verify_event_array(
     let mut verified = Vec::with_capacity(events_val.len());
     for ev_val in events_val {
         let ev = Event::from_json_value(ev_val)?;
-        if ev.kind == KIND_PUBLICATION {
-            let _ = parse_publication(&ev)?;
-        }
+        validate_known_kind(&ev)?;
         verified.push(ev);
     }
     Ok(verified)

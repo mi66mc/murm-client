@@ -3,6 +3,10 @@ mod state;
 
 use murm_core::default_data_dir;
 
+use commands::discovery::{
+    discover_relays, get_user_relay_list, list_delegations_state, list_discovered_relays,
+    publish_delegation, publish_revocation, publish_user_relay_list,
+};
 use commands::identity::{
     delete_profile, export_identity_seed, generate_identity, get_identity_status, import_identity,
     lock_identity, rename_profile, switch_profile, unlock_identity,
@@ -16,6 +20,10 @@ use commands::publications::{
 use commands::relays::{
     add_relay, fetch_event_by_id, get_settings, list_relays, probe_relay_info, query_relays,
     remove_relay, save_settings, set_relay_enabled, sync_all_relays,
+};
+use commands::social::{
+    fetch_comments_from_relays, get_author_profiles_map, list_comments, publish_comment,
+    publish_profile, withdraw_comment, withdraw_profile,
 };
 use state::AppState;
 
@@ -59,6 +67,20 @@ pub fn run() {
             save_draft,
             delete_draft,
             query_local_publications,
+            get_author_profiles_map,
+            publish_profile,
+            withdraw_profile,
+            list_comments,
+            fetch_comments_from_relays,
+            publish_comment,
+            withdraw_comment,
+            discover_relays,
+            list_discovered_relays,
+            get_user_relay_list,
+            publish_user_relay_list,
+            list_delegations_state,
+            publish_delegation,
+            publish_revocation,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Murm desktop application");

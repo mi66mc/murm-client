@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
-use crate::event::{ENVELOPE_VERSION, Event, UnsignedEvent};
+use crate::event::{ENVELOPE_VERSION, Event, UnsignedEvent, is_lower_hex};
 use crate::json::{JsonValue, MAX_SAFE_INT};
 
 pub use validate::validate_publication_slug;
@@ -53,6 +53,10 @@ pub struct PublicationReference {
 pub struct Publication {
     pub event_id: String,
     pub signer: String,
+    #[serde(default)]
+    pub logical_author: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegation_id: Option<String>,
     pub created_at: i64,
     pub publication: String,
     pub revision: i64,
@@ -89,6 +93,8 @@ pub struct PublicationDraft {
     pub references: Vec<PublicationReference>,
     #[serde(default)]
     pub content: Option<String>,
+    #[serde(default)]
+    pub delegation: Option<String>,
 }
 
 /// Summary of the preferred (`view: current`) publication revision plus conflict / history info.
@@ -168,6 +174,15 @@ impl PublicationDraft {
         if !self.references.is_empty() {
             let refs_json = encode_references(&self.references)?;
             header.insert("references".to_string(), JsonValue::Array(refs_json));
+        }
+
+        if let Some(del) = self.delegation.filter(|d| !d.is_empty()) {
+            if !is_lower_hex(&del, 64) {
+                return Err(CoreError::Validation(
+                    "header.delegation must be 64 lowercase hex characters".to_string(),
+                ));
+            }
+            header.insert("delegation".to_string(), JsonValue::String(del));
         }
 
         let content = match self.status {
@@ -336,9 +351,17 @@ pub fn parse_publication(event: &Event) -> Result<Publication, CoreError> {
         }
     };
 
+    let delegation_id = event
+        .header
+        .get("delegation")
+        .and_then(JsonValue::as_str)
+        .map(ToString::to_string);
+
     Ok(Publication {
         event_id: event.id.clone(),
         signer: event.signer.clone(),
+        logical_author: event.signer.clone(),
+        delegation_id,
         created_at: event.created_at,
         publication: publication.to_string(),
         revision,
@@ -360,12 +383,15 @@ pub fn compare_publication_preference(a: &Publication, b: &Publication) -> Order
 }
 
 /// Resolves a list of verified publications into their deterministic `view: current` winners,
-/// sorted by `created_at` descending then `event_id` descending (MIP-03).
+/// grouping by `(logical_author, kind, publication)` and sorted by `created_at` descending then `event_id` descending (MIP-03/MIP-04/MIP-10).
 pub fn resolve_current_publications(publications: Vec<Publication>) -> Vec<CurrentPublication> {
     let mut grouped: BTreeMap<LogicalPublicationKey, Vec<Publication>> = BTreeMap::new();
-    for pub_item in publications {
+    for mut pub_item in publications {
+        if pub_item.logical_author.is_empty() {
+            pub_item.logical_author = pub_item.signer.clone();
+        }
         let key = LogicalPublicationKey {
-            signer: pub_item.signer.clone(),
+            signer: pub_item.logical_author.clone(),
             kind: KIND_PUBLICATION,
             publication: pub_item.publication.clone(),
         };

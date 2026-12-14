@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity,
+  Compass,
   Globe,
   Plus,
   RefreshCw,
@@ -8,12 +9,19 @@ import {
   Trash2,
   EyeOff,
 } from "lucide-react";
-import { api, formatUnixTime, redactRelayDisplay } from "../api";
-import type { RelayConfig, RelayInfo, RelayTransport } from "../types";
+import { api, formatUnixTime, redactRelayDisplay, shortHex } from "../api";
+import type {
+  RelayAnnouncement,
+  RelayConfig,
+  RelayInfo,
+  RelayTransport,
+} from "../types";
+import { RelayListCard } from "./RelayListCard";
 
 interface RelaysViewProps {
   relays: RelayConfig[];
   torFailClosed: boolean;
+  canSign: boolean;
   syncing: boolean;
   onRefresh: () => Promise<void>;
   onSync: () => Promise<void>;
@@ -23,6 +31,7 @@ interface RelaysViewProps {
 export const RelaysView: React.FC<RelaysViewProps> = ({
   relays,
   torFailClosed,
+  canSign,
   syncing,
   onRefresh,
   onSync,
@@ -32,10 +41,58 @@ export const RelaysView: React.FC<RelaysViewProps> = ({
   const [baseUrl, setBaseUrl] = useState("");
   const [transport, setTransport] = useState<"" | RelayTransport>("");
   const [probingId, setProbingId] = useState<number | null>(null);
+  const [discovering, setDiscovering] = useState(false);
+  const [discovered, setDiscovered] = useState<RelayAnnouncement[]>([]);
   const [inspectedInfo, setInspectedInfo] = useState<{
     name: string;
     info: RelayInfo;
   } | null>(null);
+
+  const loadDiscovered = useCallback(async () => {
+    try {
+      const list = await api.listDiscoveredRelays();
+      setDiscovered(list);
+    } catch {
+      setDiscovered([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDiscovered();
+  }, [loadDiscovered]);
+
+  const handleDiscover = async (relayId?: number) => {
+    setDiscovering(true);
+    try {
+      const res = await api.discoverRelays(relayId ?? null);
+      setDiscovered(res.announcements);
+      if (res.errors.length > 0 && res.fetched_count === 0) {
+        onNotify(`Relay discovery failed: ${res.errors[0]}`, true);
+      } else {
+        onNotify(
+          `Verified ${res.fetched_count} relay announcement(s) via GET /relays (${res.newly_cached} new).`
+        );
+      }
+    } catch (err) {
+      onNotify(String(err), true);
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const handleAddDiscovered = async (
+    label: string,
+    url: string,
+    type: "https" | "onion"
+  ) => {
+    try {
+      await api.addRelay(label, url, type);
+      await onRefresh();
+      onNotify(`Added discovered ${type} relay.`);
+    } catch (err) {
+      onNotify(String(err), true);
+    }
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,15 +156,27 @@ export const RelaysView: React.FC<RelaysViewProps> = ({
             <code>.onion</code> core relays (MIP-03 / MIP-06)
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={syncing || relays.length === 0}
-          onClick={onSync}
-        >
-          <RefreshCw size={16} className={syncing ? "spin" : ""} />
-          <span>{syncing ? "Syncing…" : "Sync All"}</span>
-        </button>
+        <div className="header-btn-group">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={discovering || relays.length === 0}
+            onClick={() => handleDiscover()}
+            title="Fetch signed public kind:4 relay announcements from enabled relays (MIP-06 GET /relays)"
+          >
+            <Compass size={16} className={discovering ? "spin" : ""} />
+            <span>{discovering ? "Discovering…" : "Discover"}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={syncing || relays.length === 0}
+            onClick={onSync}
+          >
+            <RefreshCw size={16} className={syncing ? "spin" : ""} />
+            <span>{syncing ? "Syncing…" : "Sync All"}</span>
+          </button>
+        </div>
       </div>
 
       {torFailClosed && (
@@ -209,6 +278,16 @@ export const RelaysView: React.FC<RelaysViewProps> = ({
                   <Activity size={14} />
                   <span>{probingId === relay.id ? "Checking…" : "/info"}</span>
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={discovering}
+                  onClick={() => handleDiscover(relay.id)}
+                  title="Query GET /relays on this relay (MIP-06)"
+                >
+                  <Compass size={14} />
+                  <span>/relays</span>
+                </button>
                 <label className="checkbox-inline">
                   <input
                     type="checkbox"
@@ -252,10 +331,29 @@ export const RelaysView: React.FC<RelaysViewProps> = ({
             <span className="mono-chip">
               kinds: [{inspectedInfo.info.accepted_kinds.join(", ")}]
             </span>
+            {inspectedInfo.info.relay_pubkey && (
+              <span className="mono-chip" title={inspectedInfo.info.relay_pubkey}>
+                pubkey: {shortHex(inspectedInfo.info.relay_pubkey, 8, 6)}
+              </span>
+            )}
+            {inspectedInfo.info.supports_relay_announcements && (
+              <span className="status-pill is-ok">MIP-06 /relays</span>
+            )}
+            {inspectedInfo.info.supports_delegation && (
+              <span className="status-pill is-ok">MIP-10 delegation</span>
+            )}
           </div>
           <pre className="raw-source-box compact">{inspectedInfo.info.raw_json}</pre>
         </div>
       )}
+
+      <RelayListCard
+        relays={relays}
+        discovered={discovered}
+        canSign={canSign}
+        onAddDiscovered={handleAddDiscovered}
+        onNotify={onNotify}
+      />
     </div>
   );
 };

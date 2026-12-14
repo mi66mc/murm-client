@@ -81,6 +81,8 @@ pub enum FetchEventOutcome {
 pub struct RelayInfo {
     pub protocol: String,
     pub versions: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_pubkey: Option<String>,
     #[serde(default)]
     pub profiles: Vec<String>,
     #[serde(default)]
@@ -89,5 +91,9 @@ pub struct RelayInfo {
     pub validated_kinds: Vec<i64>,
     #[serde(default)]
     pub accept_unknown_kinds: bool,
+    #[serde(default)]
+    pub supports_relay_announcements: bool,
+    #[serde(default)]
+    pub supports_delegation: bool,
     pub raw_json: String,
 }

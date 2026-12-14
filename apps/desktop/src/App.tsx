@@ -76,6 +76,7 @@ export const App: React.FC = () => {
             selectedKey={app.selectedPubKey}
             onSelect={app.setSelectedPubKey}
             activePubkey={app.identity.unlocked ? app.identity.pubkey : null}
+            authorProfiles={app.authorProfiles}
             hasMultipleProfiles={app.identity.profiles.length > 1}
             showAllMyProfiles={app.showAllMyProfiles}
             onToggleAllMyProfiles={app.setShowAllMyProfiles}
@@ -112,6 +113,7 @@ export const App: React.FC = () => {
             onNewPublication={handleOpenNew}
             onEdit={handleEditPub}
             onWithdraw={app.handleWithdraw}
+            onNotify={app.notify}
           />
         )}
 
@@ -119,6 +121,7 @@ export const App: React.FC = () => {
           <RelaysView
             relays={app.relays}
             torFailClosed={app.settings.tor_fail_closed}
+            canSign={app.identity.unlocked}
             syncing={app.syncing}
             onRefresh={app.loadAll}
             onSync={app.handleSync}
@@ -129,6 +132,7 @@ export const App: React.FC = () => {
         {app.tab === "identity" && (
           <IdentityView
             identity={app.identity}
+            authorProfiles={app.authorProfiles}
             onRefresh={app.loadAll}
             onNotify={app.notify}
           />

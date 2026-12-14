@@ -27,6 +27,8 @@ pub struct PublishInput {
     pub offline_only: bool,
     #[serde(default)]
     pub draft_id: Option<i64>,
+    #[serde(default)]
+    pub delegation: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -202,6 +204,7 @@ pub async fn publish_publication(
         language: input.language,
         references: input.references,
         content: Some(input.content),
+        delegation: input.delegation,
     }
     .into_unsigned_event(signer, created_at)
     .map_err(|e| e.to_string())?;
@@ -279,6 +282,7 @@ pub async fn withdraw_publication(
         language: None,
         references: Vec::new(),
         content: None,
+        delegation: None,
     }
     .into_unsigned_event(signer, created_at)
     .map_err(|e| e.to_string())?;
@@ -390,7 +394,7 @@ pub fn import_bundle_string(
     })
 }
 
-async fn deliver_event_to_enabled_relays(
+pub(crate) async fn deliver_event_to_enabled_relays(
     state: &State<'_, AppState>,
     settings: &ClientSettings,
     event: &Event,

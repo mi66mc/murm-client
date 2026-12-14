@@ -1,10 +1,13 @@
 use std::collections::HashMap;
 
+use murm_core::delegation::{KIND_DELEGATION, KIND_REVOCATION};
+use murm_core::discovery::KIND_RELAY_LIST;
 use murm_core::error::CoreError;
 use murm_core::event::Event;
 use murm_core::publication::{
     KIND_PUBLICATION, Publication, parse_publication, resolve_current_publications,
 };
+use murm_core::social::{KIND_COMMENT, KIND_PROFILE};
 use murm_core::store::{
     ClientSettings, QueryResultItem, QueryViewMode, RelayConfig, RelayTransport,
 };
@@ -142,11 +145,23 @@ pub async fn sync_all_relays(state: State<'_, AppState>) -> Result<Vec<RelaySync
         (settings, relays)
     };
 
-    let filters = vec![Filter {
+    let full_filters = vec![Filter {
+        kinds: Some(vec![
+            KIND_PROFILE,
+            KIND_PUBLICATION,
+            KIND_COMMENT,
+            KIND_RELAY_LIST,
+            KIND_DELEGATION,
+            KIND_REVOCATION,
+        ]),
+        ..Default::default()
+    }];
+    let fallback_filters = vec![Filter {
         kinds: Some(vec![KIND_PUBLICATION]),
         ..Default::default()
     }];
-    let filter_hash = compute_filter_hash(&filters).map_err(|e| e.to_string())?;
+    let full_hash = compute_filter_hash(&full_filters).map_err(|e| e.to_string())?;
+    let fallback_hash = compute_filter_hash(&fallback_filters).map_err(|e| e.to_string())?;
 
     let mut reports = Vec::with_capacity(relays.len());
     for relay in relays {
@@ -164,10 +179,13 @@ pub async fn sync_all_relays(state: State<'_, AppState>) -> Result<Vec<RelaySync
             }
         };
 
+        let mut active_filters = full_filters.clone();
+        let mut active_hash = full_hash.clone();
+        let mut used_fallback = false;
         let mut cursor = {
             let store = state.open_store()?;
             store
-                .get_sync_cursor(&relay.base_url, &filter_hash)
+                .get_sync_cursor(&relay.base_url, &active_hash)
                 .map_err(|e| e.to_string())?
         };
 
@@ -178,7 +196,7 @@ pub async fn sync_all_relays(state: State<'_, AppState>) -> Result<Vec<RelaySync
         while pages < 50 {
             pages += 1;
             let req = SyncRequest {
-                filters: filters.clone(),
+                filters: active_filters.clone(),
                 cursor: cursor.clone(),
                 limit: 100,
             };
@@ -191,7 +209,7 @@ pub async fn sync_all_relays(state: State<'_, AppState>) -> Result<Vec<RelaySync
                         }
                     }
                     store
-                        .save_sync_cursor(&relay.base_url, &filter_hash, &resp.cursor)
+                        .save_sync_cursor(&relay.base_url, &active_hash, &resp.cursor)
                         .map_err(|e| e.to_string())?;
                     cursor = Some(resp.cursor);
                     if !resp.has_more {
@@ -201,9 +219,21 @@ pub async fn sync_all_relays(state: State<'_, AppState>) -> Result<Vec<RelaySync
                 Err(CoreError::RelayProblem { ref code, .. }) if code == "cursor_expired" => {
                     let store = state.open_store()?;
                     store
-                        .clear_sync_cursor(&relay.base_url, &filter_hash)
+                        .clear_sync_cursor(&relay.base_url, &active_hash)
                         .map_err(|e| e.to_string())?;
                     cursor = None;
+                }
+                Err(CoreError::RelayProblem { ref code, .. })
+                    if !used_fallback
+                        && (code == "unsupported_kind" || code == "invalid_filter") =>
+                {
+                    used_fallback = true;
+                    active_filters = fallback_filters.clone();
+                    active_hash = fallback_hash.clone();
+                    let store = state.open_store()?;
+                    cursor = store
+                        .get_sync_cursor(&relay.base_url, &active_hash)
+                        .map_err(|e| e.to_string())?;
                 }
                 Err(err) => {
                     sync_err = Some(err.to_string());
@@ -342,9 +372,25 @@ pub async fn query_relays(
         }
     }
 
+    let resolver = {
+        let store = state.open_store()?;
+        store
+            .build_delegation_resolver()
+            .map_err(|e| e.to_string())?
+    };
+
     let mut pubs: Vec<Publication> = collected_events
         .values()
-        .filter_map(|ev| parse_publication(ev).ok())
+        .filter_map(|ev| {
+            let auth = resolver.resolve(ev);
+            if auth.is_revoked_or_invalid_delegate {
+                return None;
+            }
+            let mut parsed = parse_publication(ev).ok()?;
+            parsed.logical_author = auth.logical_author;
+            parsed.delegation_id = auth.delegation_id;
+            Some(parsed)
+        })
         .collect();
 
     let items: Vec<QueryResultItem> = match request.view {

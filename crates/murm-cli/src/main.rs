@@ -1,4 +1,5 @@
 mod handlers;
+mod social_handlers;
 
 use std::path::PathBuf;
 
@@ -99,6 +100,21 @@ enum Commands {
         #[command(subcommand)]
         action: BundleAction,
     },
+    /// Manage signed MIP-11 kind:0 public author profile
+    Profile {
+        #[command(subcommand)]
+        action: ProfileAction,
+    },
+    /// Publish or list MIP-11 kind:2 threaded comments
+    Comment {
+        #[command(subcommand)]
+        action: CommentAction,
+    },
+    /// Manage MIP-10 kind:6/kind:7 device key delegations and revocations
+    Delegate {
+        #[command(subcommand)]
+        action: DelegateAction,
+    },
 }
 
 #[derive(Subcommand)]
@@ -112,8 +128,69 @@ enum RelayAction {
     Info {
         url: String,
     },
+    /// Fetch and verify public kind:4 relay announcements via GET /relays (MIP-06)
+    Discover {
+        url: String,
+    },
     Remove {
         id: i64,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProfileAction {
+    Show,
+    Set {
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        display_name: Option<String>,
+        #[arg(long)]
+        about: Option<String>,
+        #[arg(long)]
+        website: Option<String>,
+        #[arg(long)]
+        offline: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum CommentAction {
+    Add {
+        #[arg(long)]
+        reply_to: String,
+        #[arg(long)]
+        root: Option<String>,
+        #[arg(long)]
+        slug: Option<String>,
+        #[arg(long)]
+        body: String,
+        #[arg(long)]
+        offline: bool,
+    },
+    List {
+        root_id: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum DelegateAction {
+    Grant {
+        delegate_pubkey: String,
+        #[arg(long, value_delimiter = ',')]
+        kinds: Vec<i64>,
+        #[arg(long)]
+        no_withdraw: bool,
+        #[arg(long)]
+        offline: bool,
+    },
+    Revoke {
+        #[arg(long)]
+        delegation: Option<String>,
+        #[arg(long)]
+        delegate: Option<String>,
+        #[arg(long)]
+        offline: bool,
     },
 }
 
@@ -225,6 +302,9 @@ async fn run() -> Result<(), CoreError> {
                 let info = client.get_info().await?;
                 println!("{}", info.raw_json);
             }
+            RelayAction::Discover { url } => {
+                social_handlers::handle_relay_discover(&store, &settings, url).await?;
+            }
             RelayAction::Remove { id } => {
                 if store.remove_relay(id)? {
                     println!("removed relay #{id}");
@@ -298,6 +378,90 @@ async fn run() -> Result<(), CoreError> {
         Commands::Bundle { action } => match action {
             BundleAction::Export { path } => handlers::handle_bundle_export(&store, path)?,
             BundleAction::Import { path } => handlers::handle_bundle_import(&store, path)?,
+        },
+        Commands::Profile { action } => match action {
+            ProfileAction::Show => social_handlers::handle_profile_show(&data_dir, &store)?,
+            ProfileAction::Set {
+                name,
+                display_name,
+                about,
+                website,
+                offline,
+            } => {
+                social_handlers::handle_profile_set(
+                    &data_dir,
+                    &store,
+                    &settings,
+                    cli.passphrase.as_deref(),
+                    name,
+                    display_name,
+                    about,
+                    website,
+                    offline,
+                )
+                .await?;
+            }
+        },
+        Commands::Comment { action } => match action {
+            CommentAction::Add {
+                reply_to,
+                root,
+                slug,
+                body,
+                offline,
+            } => {
+                social_handlers::handle_comment_add(
+                    &data_dir,
+                    &store,
+                    &settings,
+                    cli.passphrase.as_deref(),
+                    reply_to,
+                    root,
+                    slug,
+                    body,
+                    offline,
+                )
+                .await?;
+            }
+            CommentAction::List { root_id } => {
+                social_handlers::handle_comment_list(&store, &root_id)?;
+            }
+        },
+        Commands::Delegate { action } => match action {
+            DelegateAction::Grant {
+                delegate_pubkey,
+                kinds,
+                no_withdraw,
+                offline,
+            } => {
+                social_handlers::handle_delegate_grant(
+                    &data_dir,
+                    &store,
+                    &settings,
+                    cli.passphrase.as_deref(),
+                    delegate_pubkey,
+                    kinds,
+                    !no_withdraw,
+                    offline,
+                )
+                .await?;
+            }
+            DelegateAction::Revoke {
+                delegation,
+                delegate,
+                offline,
+            } => {
+                social_handlers::handle_delegate_revoke(
+                    &data_dir,
+                    &store,
+                    &settings,
+                    cli.passphrase.as_deref(),
+                    delegation,
+                    delegate,
+                    offline,
+                )
+                .await?;
+            }
         },
     }
     Ok(())

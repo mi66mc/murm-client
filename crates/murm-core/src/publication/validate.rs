@@ -293,6 +293,7 @@ mod tests {
             language: Some("en".to_string()),
             references: vec![],
             content: Some("Rev 1".to_string()),
+            delegation: None,
         }
         .into_unsigned_event(signer.clone(), 100)
         .unwrap()
@@ -309,6 +310,7 @@ mod tests {
             language: None,
             references: vec![],
             content: Some("Rev 2A".to_string()),
+            delegation: None,
         }
         .into_unsigned_event(signer.clone(), 200)
         .unwrap()
@@ -325,6 +327,7 @@ mod tests {
             language: None,
             references: vec![],
             content: Some("Rev 2B".to_string()),
+            delegation: None,
         }
         .into_unsigned_event(signer, 190)
         .unwrap()

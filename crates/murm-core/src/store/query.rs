@@ -13,11 +13,12 @@ use crate::transport::{Filter, HeaderCondition};
 use super::{LocalQueryOptions, LocalStore, QueryResultItem, QueryViewMode};
 
 impl LocalStore {
-    /// Executes a local MIP-03 + MIP-04 query against the verified SQLite cache.
+    /// Executes a local MIP-03 + MIP-04 + MIP-10 query against the verified SQLite cache.
     pub fn query_local_publications(
         &self,
         opts: &LocalQueryOptions,
     ) -> Result<Vec<QueryResultItem>, CoreError> {
+        let resolver = self.build_delegation_resolver()?;
         let mut stmt = self.conn.prepare(
             "SELECT raw_json FROM events WHERE kind = ?1 ORDER BY created_at DESC, id DESC",
         )?;
@@ -27,7 +28,13 @@ impl LocalStore {
         for raw in rows {
             let raw = raw?;
             let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
-            if let Ok(parsed) = parse_publication(&ev) {
+            let auth = resolver.resolve(&ev);
+            if auth.is_revoked_or_invalid_delegate {
+                continue;
+            }
+            if let Ok(mut parsed) = parse_publication(&ev) {
+                parsed.logical_author = auth.logical_author;
+                parsed.delegation_id = auth.delegation_id;
                 events_with_pubs.push((ev, parsed));
             }
         }
@@ -59,10 +66,10 @@ impl LocalStore {
                     pubs.push(p);
                 }
 
-                // MIP-04: select preferred winning revision FIRST, then apply filters.
+                // MIP-04 + MIP-10: select preferred non-revoked winning revision FIRST, then apply filters.
                 for item in resolve_current_publications(pubs) {
-                    if let Some((hw_rev, hw_id)) = self.get_high_water(
-                        &item.current.signer,
+                    if let Some((hw_rev, hw_id)) = self.get_entity_high_water(
+                        &item.current.logical_author,
                         KIND_PUBLICATION,
                         &item.current.publication,
                     )? {
@@ -74,9 +81,14 @@ impl LocalStore {
                     }
 
                     if let Some(ref stars) = starred_set {
-                        if !stars
-                            .contains(&(item.current.signer.clone(), item.current.publication.clone()))
-                        {
+                        let starred = stars.contains(&(
+                            item.current.logical_author.clone(),
+                            item.current.publication.clone(),
+                        )) || stars.contains(&(
+                            item.current.signer.clone(),
+                            item.current.publication.clone(),
+                        ));
+                        if !starred {
                             continue;
                         }
                     }
@@ -84,7 +96,7 @@ impl LocalStore {
                     let Some(ev) = event_by_id.get(&item.current.event_id) else {
                         continue;
                     };
-                    if !matches_filters(ev, &opts.filters) {
+                    if !matches_filters_with_author(ev, Some(&item.current.logical_author), &opts.filters) {
                         continue;
                     }
                     if let Some(ref needle) = search_needle {
@@ -116,7 +128,7 @@ impl LocalStore {
                             continue;
                         }
                     }
-                    if !matches_filters(&ev, &opts.filters) {
+                    if !matches_filters_with_author(&ev, Some(&p.logical_author), &opts.filters) {
                         continue;
                     }
                     if let Some(ref needle) = search_needle {
@@ -148,20 +160,33 @@ impl LocalStore {
 
 /// Evaluates MIP-03 filter list: empty matches all; non-empty is OR across filters, AND within each filter.
 pub fn matches_filters(event: &Event, filters: &[Filter]) -> bool {
+    matches_filters_with_author(event, None, filters)
+}
+
+fn matches_filters_with_author(
+    event: &Event,
+    logical_author: Option<&str>,
+    filters: &[Filter],
+) -> bool {
     if filters.is_empty() {
         return true;
     }
-    filters.iter().any(|f| matches_single_filter(event, f))
+    filters
+        .iter()
+        .any(|f| matches_single_filter(event, logical_author, f))
 }
 
-fn matches_single_filter(event: &Event, filter: &Filter) -> bool {
+fn matches_single_filter(event: &Event, logical_author: Option<&str>, filter: &Filter) -> bool {
     if let Some(ref kinds) = filter.kinds {
         if !kinds.contains(&event.kind) {
             return false;
         }
     }
     if let Some(ref signers) = filter.signers {
-        if !signers.iter().any(|s| s == &event.signer) {
+        if !signers
+            .iter()
+            .any(|s| s == &event.signer || logical_author.is_some_and(|la| s == la))
+        {
             return false;
         }
     }
@@ -276,6 +301,7 @@ mod tests {
             language: Some("pt-BR".to_string()),
             references: vec![],
             content: Some("Hello world".to_string()),
+            delegation: None,
         }
         .into_unsigned_event(signer.clone(), 1710000000)
         .unwrap()
@@ -316,6 +342,7 @@ mod tests {
             language: Some("pt-BR".to_string()),
             references: vec![],
             content: Some("First version".to_string()),
+            delegation: None,
         }
         .into_unsigned_event(alice_pk.clone(), 1710000100)
         .unwrap()
@@ -332,6 +359,7 @@ mod tests {
             language: Some("pt-BR".to_string()),
             references: vec![],
             content: Some("Updated version".to_string()),
+            delegation: None,
         }
         .into_unsigned_event(alice_pk.clone(), 1710000200)
         .unwrap()
@@ -348,6 +376,7 @@ mod tests {
             language: Some("en".to_string()),
             references: vec![],
             content: Some("Body B".to_string()),
+            delegation: None,
         }
         .into_unsigned_event(bob_pk.clone(), 1710000300)
         .unwrap()

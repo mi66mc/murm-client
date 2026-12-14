@@ -1,10 +1,11 @@
 import React from "react";
 import { AlertTriangle, Star } from "lucide-react";
 import { formatUnixTime, shortHex } from "../api";
-import type { QueryResultItem } from "../types";
+import type { AuthorProfile, QueryResultItem } from "../types";
 
 interface FeedListItemProps {
   item: QueryResultItem;
+  authorProfiles: Record<string, AuthorProfile>;
   isSelected: boolean;
   isStarred: boolean;
   isQueued: boolean;
@@ -14,6 +15,7 @@ interface FeedListItemProps {
 
 export const FeedListItem: React.FC<FeedListItemProps> = ({
   item,
+  authorProfiles,
   isSelected,
   isStarred,
   isQueued,
@@ -21,6 +23,8 @@ export const FeedListItem: React.FC<FeedListItemProps> = ({
   onToggleStar,
 }) => {
   const p = item.current;
+  const authorKey = p.logical_author || p.signer;
+  const profile = authorProfiles[authorKey];
   return (
     <div
       className={`pub-card ${isSelected ? "is-selected" : ""} ${
@@ -69,7 +73,16 @@ export const FeedListItem: React.FC<FeedListItemProps> = ({
       )}
 
       <div className="pub-card-meta">
-        <code>{shortHex(p.signer, 6, 4)}</code>
+        {profile?.display_name && (
+          <strong className="author-display-name">{profile.display_name}</strong>
+        )}
+        {profile?.name && <span className="muted-sm">@{profile.name}</span>}
+        <code title={authorKey}>{shortHex(authorKey, 6, 4)}</code>
+        {p.delegation_id && (
+          <span className="status-pill is-ok" title={`Delegated via ${p.delegation_id}`}>
+            delegated
+          </span>
+        )}
         <span>{formatUnixTime(p.created_at)}</span>
         {p.status === "withdrawn" && (
           <span className="status-pill is-warn">withdrawn</span>

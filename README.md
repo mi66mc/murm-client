@@ -1,6 +1,6 @@
 # murm-client
 
-**Local-first, privacy-hardened client for the [Murm protocol](https://github.com/mi66mc/mips) (`publications-test-v1`, MIP-01 through MIP-09).**
+**Local-first, privacy-hardened client for the [Murm protocol](https://github.com/mi66mc/mips) (`MIP-01` through `MIP-11`).**
 
 Built as a modular Rust workspace (`murm-core` + `murm-cli` + responsive **Tauri v2** desktop & mobile-ready application) with zero external network requests from the UI layer, local Ed25519 multi-profile key custody, SQLite caching, offline `.murm` bundles, and fail-closed Tor SOCKS5 routing.
 
@@ -17,11 +17,18 @@ Built as a modular Rust workspace (`murm-core` + `murm-cli` + responsive **Tauri
 - **Multi-Profile Local Key Custody (`MIP-08`)**
   - Store and switch between multiple independent Ed25519 signing identities (`identities/<pubkey>.json`).
   - Optional passphrase encryption on disk using **Argon2id + XChaCha20-Poly1305** with zeroizing in-memory key storage (`zeroize`), independent per-profile lock/unlock, and explicit separation between public `signer` IDs and secret backup seeds.
-- **Anti-Censorship & Fail-Closed Privacy (`MIP-06`, `MIP-09`)**
+- **Anti-Censorship, Relay Discovery & Fail-Closed Privacy (`MIP-06`, `MIP-09`)**
   - Supports clearnet **HTTPS**, disposable **`stealth-https`** capability-path bridges (preserving secret prefixes on requests while redacting them in logs/UI), and Tor v3 **`.onion`** core relays.
+  - **Signed Relay Discovery (`GET /relays` / `kind: 4`) & User Relay Lists (`kind: 5`):** cryptographically verifies non-expired public `kind: 4` relay announcements, offers 1-click relay addition, and publishes signed `kind: 5` outbox/inbox hints while refusing to leak `stealth-https` capability paths.
   - **Fail-closed SOCKS5 (`socks5h://`)** with remote DNS resolution and HTTP `3xx` redirects disabled — never silently falls back to direct clearnet on proxy failure.
   - **Offline-first outbox queue** and streaming line-by-line **`.murm` NDJSON** bundle export/import (`application/x-murm-bundle+ndjson`) with strict byte/line bounds and per-line cryptographic verification.
-  - **Hardened WebView:** strict Tauri CSP (`connect-src 'none'; img-src 'self' data:`), zero raw HTML rendering (XSS-safe CommonMark + GFM tables + footnotes + math + clickable `[@id]` citations), and automatic blocking of external Markdown images to prevent reader IP leaks.
+  - **Hardened WebView:** strict Tauri CSP (`connect-src 'none'; img-src 'self' data:`), zero raw HTML rendering (XSS-safe CommonMark + GFM tables + footnotes + math + clickable `[@id]` citations), and automatic blocking of external Markdown images or profile avatars to prevent reader IP leaks.
+- **Key Delegation & Revocation (`MIP-10`)**
+  - Master-signed **`kind: 6`** device delegation grants (`allowed_kinds`, `can_withdraw`, non-transitive; forbids delegating kinds `4`, `6`, `7`) and **`kind: 7`** revocations (persisted regardless of arrival order).
+  - **Revocation-safe precedence:** revisions signed by `master` or an active delegate always beat a revoked delegate regardless of revision number (defeating `MAX_SAFE_INTEGER` lock-out attacks).
+- **Author Profiles & Threaded Comments (`MIP-11`)**
+  - Signed **`kind: 0`** public author profiles (`name`, `display_name`, `about`, `website`, `links`) displayed alongside verified public keys (never hiding the key).
+  - Signed **`kind: 2`** threaded CommonMark comments with `reply_to` / `root` nesting, `view: current` revisions, withdrawal anti-resurrection, and on-demand relay fetching.
 - **Responsive Desktop & Mobile-Ready UI**
   - Master-detail editorial layout on desktop (`>= 900px`) with quick sidebar profile switcher and privacy mode indicator; single-pane flow with bottom tab bar and safe-area insets on narrow/mobile screens (`< 900px`), plus light/dark/system themes.
   - `src-tauri` already exposes `#[cfg_attr(mobile, tauri::mobile_entry_point)]` for Tauri v2 mobile targets.
@@ -40,23 +47,26 @@ murm-client/
 │   │   │   ├── event.rs              # MIP-01 envelope & MIP-02 SHA-256 / Ed25519 signing
 │   │   │   ├── pow.rs                # Multi-threaded event-bound & submission-bound PoW miner
 │   │   │   ├── publication/          # MIP-04 kind:1 models, reference validation & view:current
+│   │   │   ├── social.rs             # MIP-11 kind:0 profiles & kind:2 threaded comments
+│   │   │   ├── discovery.rs          # MIP-06 kind:4 relay announcements & kind:5 user relay lists
+│   │   │   ├── delegation.rs         # MIP-10 kind:6/7 delegation grants, revocations & resolver
 │   │   │   ├── keys.rs               # Multi-profile Ed25519 keystore (Argon2id + XChaCha20-Poly1305)
-│   │   │   ├── store/                # SQLite schema, events, relays/outbox, per-profile stars/drafts, MIP-03/04 query engine
-│   │   │   ├── transport/            # MIP-03 HTTP client, stealth-https redaction & fail-closed SOCKS5/.onion
+│   │   │   ├── store/                # SQLite schema, events, relays/outbox, per-profile stars/drafts, MIP-03/04/10/11 queries
+│   │   │   ├── transport/            # MIP-03/06 HTTP client (/info, /relays, /events/*), stealth-https & fail-closed SOCKS5/.onion
 │   │   │   └── bundle.rs             # MIP-06 streaming .murm NDJSON import/export
-│   │   └── tests/protocol_vectors.rs # Rejection vectors, MIP-04 lifecycle, PoW, bundles, fail-closed
+│   │   └── tests/protocol_vectors.rs # MIP-01..11 protocol vectors & revocation-safe precedence tests
 │   └── murm-cli/                     # Minimal CLI sharing the same local SQLite & profiles
 └── apps/
     └── desktop/                      # Responsive Tauri v2 + React + TypeScript application
         ├── src/
         │   ├── hooks/                # Centralized Tauri client state & query pagination hook
-        │   ├── components/           # Sidebar, MobileTabBar, Feed/My Posts/Starred, AdvancedFilters, Reader, Composer, Relays, Identities, Settings
-        │   ├── styles/               # Modular stylesheets (tokens, layout, feed, reader, forms, responsive)
+        │   ├── components/           # Sidebar, MobileTabBar, Feed/My Posts/Starred, AdvancedFilters, Reader + Comments, Composer, Relays + Discovery, Identities + Profiles + Delegations, Settings
+        │   ├── styles/               # Modular stylesheets (tokens, layout, feed, reader, forms, social, responsive)
         │   └── markdown.tsx          # Safe zero-XSS CommonMark + GFM + [@id] citations renderer
         └── src-tauri/
             └── src/
                 ├── state.rs          # Multi-profile in-memory keystore & AppState
-                └── commands/         # Modular Tauri commands (identity, relays, publications)
+                └── commands/         # Modular Tauri commands (identity, relays, publications, social, discovery)
 ```
 
 ---
@@ -99,9 +109,14 @@ cargo run -p murm-cli -- profiles
 cargo run -p murm-cli -- use personal
 cargo run -p murm-cli -- whoami
 
-# Configure and inspect a relay
+# Configure, inspect, and discover relays (MIP-03 / MIP-06)
 cargo run -p murm-cli -- relay add http://127.0.0.1:8080 --name local
 cargo run -p murm-cli -- relay info http://127.0.0.1:8080
+cargo run -p murm-cli -- relay discover http://127.0.0.1:8080
+
+# Publish a MIP-11 kind:0 public author profile
+cargo run -p murm-cli -- profile set --name ana --display-name "Ana Silva" --about "Researcher"
+cargo run -p murm-cli -- profile show
 
 # Publish, revise, or withdraw a kind:1 publication
 cargo run -p murm-cli -- publish hello-murm \
@@ -111,6 +126,14 @@ cargo run -p murm-cli -- publish hello-murm \
   --body "# Hello\n\nSigned locally with Ed25519."
 
 cargo run -p murm-cli -- withdraw hello-murm
+
+# Post or list MIP-11 kind:2 threaded comments
+cargo run -p murm-cli -- comment add --reply-to <event_id> --body "Great notes."
+cargo run -p murm-cli -- comment list <event_id>
+
+# Grant or revoke a MIP-10 kind:6/7 device delegation
+cargo run -p murm-cli -- delegate grant <device_pubkey_hex> --kinds 0,1,2,5 --no-withdraw
+cargo run -p murm-cli -- delegate revoke --delegate <device_pubkey_hex>
 
 # Sync from all enabled relays and list local view:current cache
 cargo run -p murm-cli -- sync

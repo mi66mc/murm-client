@@ -321,11 +321,53 @@ pub fn build_signing_input(raw_id: &[u8; 32]) -> [u8; 46] {
     buf
 }
 
-/// Validates MIP-01 reserved header fields (`header.pow` structural validity).
+/// Validates MIP-01/MIP-10 reserved header fields (`header.pow` and `header.delegation`).
 pub fn validate_reserved_header_fields(
     header: &BTreeMap<String, JsonValue>,
 ) -> Result<(), CoreError> {
     let _ = parse_event_pow(header)?;
+    if let Some(del_val) = header.get("delegation") {
+        let Some(del_str) = del_val.as_str() else {
+            return Err(CoreError::InvalidEvent(
+                "header.delegation must be a 64-char lowercase hex string".to_string(),
+            ));
+        };
+        if !is_lower_hex(del_str, 64) {
+            return Err(CoreError::InvalidEvent(
+                "header.delegation must be 64 lowercase hex characters".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Validates any standardized Murm event kind (MIP-04, MIP-06, MIP-10, MIP-11).
+/// Unknown kinds are permitted by MIP-01 envelope rules and return `Ok(())`.
+pub fn validate_known_kind(event: &Event) -> Result<(), CoreError> {
+    match event.kind {
+        crate::social::KIND_PROFILE => {
+            let _ = crate::social::parse_profile(event)?;
+        }
+        crate::publication::KIND_PUBLICATION => {
+            let _ = crate::publication::parse_publication(event)?;
+        }
+        crate::social::KIND_COMMENT => {
+            let _ = crate::social::parse_comment(event)?;
+        }
+        crate::discovery::KIND_RELAY_ANNOUNCEMENT => {
+            let _ = crate::discovery::parse_relay_announcement(event)?;
+        }
+        crate::discovery::KIND_RELAY_LIST => {
+            let _ = crate::discovery::parse_relay_list(event)?;
+        }
+        crate::delegation::KIND_DELEGATION => {
+            let _ = crate::delegation::parse_delegation(event)?;
+        }
+        crate::delegation::KIND_REVOCATION => {
+            let _ = crate::delegation::parse_revocation(event)?;
+        }
+        _ => {}
+    }
     Ok(())
 }
 

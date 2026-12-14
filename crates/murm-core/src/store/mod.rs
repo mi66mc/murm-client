@@ -2,6 +2,7 @@ mod events;
 mod profiles;
 mod query;
 mod relays;
+mod social;
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -277,6 +278,43 @@ impl LocalStore {
 
             CREATE INDEX IF NOT EXISTS idx_local_drafts_profile
                 ON local_drafts(profile_pubkey, updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS delegations (
+                delegation_id TEXT PRIMARY KEY NOT NULL,
+                master TEXT NOT NULL,
+                delegate TEXT NOT NULL,
+                raw_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_delegations_master
+                ON delegations(master);
+            CREATE INDEX IF NOT EXISTS idx_delegations_delegate
+                ON delegations(delegate);
+
+            CREATE TABLE IF NOT EXISTS revocations (
+                event_id TEXT PRIMARY KEY NOT NULL,
+                master TEXT NOT NULL,
+                revoked_delegation TEXT,
+                revoked_delegate TEXT,
+                raw_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_revocations_master
+                ON revocations(master);
+
+            CREATE TABLE IF NOT EXISTS entity_high_water (
+                logical_author TEXT NOT NULL,
+                kind INTEGER NOT NULL,
+                slot TEXT NOT NULL,
+                max_revision INTEGER NOT NULL,
+                max_event_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                winning_signer TEXT NOT NULL,
+                winning_delegation_id TEXT,
+                PRIMARY KEY (logical_author, kind, slot)
+            );
             "#,
         )?;
         Ok(())

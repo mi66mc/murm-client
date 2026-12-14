@@ -1,30 +1,32 @@
 use rusqlite::{OptionalExtension, params};
 
+use crate::delegation::{KIND_DELEGATION, KIND_REVOCATION, parse_delegation, parse_revocation};
 use crate::error::CoreError;
-use crate::event::Event;
+use crate::event::{Event, validate_known_kind};
 use crate::publication::{
     CurrentPublication, KIND_PUBLICATION, Publication, PublicationStatus, parse_publication,
     resolve_current_publications,
 };
 
+use super::social::extract_versioned_slot;
 use super::{LocalStore, unix_now};
 
 impl LocalStore {
-    /// Persists a verified event and updates MIP-04 anti-rollback high-water state atomically.
+    /// Persists a verified event and updates MIP-04/MIP-10 anti-rollback & revocation-safe high-water state.
     /// Returns `true` if newly inserted, `false` if already present.
     pub fn put_verified_event(&self, event: &Event) -> Result<bool, CoreError> {
+        validate_known_kind(event)?;
         let now = unix_now();
         let canonical = event.to_canonical_json();
 
-        let (pub_slug, rev, status) = if event.kind == KIND_PUBLICATION {
-            let parsed = parse_publication(event)?;
-            (
-                Some(parsed.publication),
-                Some(parsed.revision),
-                Some(parsed.status.as_str().to_string()),
-            )
-        } else {
-            (None, None, None)
+        let versioned = extract_versioned_slot(event)?;
+        let (pub_slug, rev, status) = match &versioned {
+            Some((slot, r, st)) => (
+                if slot.is_empty() { None } else { Some(slot.clone()) },
+                Some(*r),
+                Some(st.clone()),
+            ),
+            None => (None, None, None),
         };
 
         let inserted = self.conn.execute(
@@ -46,14 +48,62 @@ impl LocalStore {
             ],
         )? > 0;
 
-        if let (Some(slug), Some(revision), Some(st)) = (pub_slug, rev, status) {
-            self.update_high_water(&event.signer, event.kind, &slug, revision, &event.id, &st)?;
+        if event.kind == KIND_DELEGATION {
+            let grant = parse_delegation(event)?;
+            self.conn.execute(
+                r#"
+                INSERT OR IGNORE INTO delegations
+                    (delegation_id, master, delegate, raw_json, created_at)
+                VALUES (?1, ?2, ?3, ?4, ?5)
+                "#,
+                params![
+                    grant.delegation_id,
+                    grant.master,
+                    grant.delegate,
+                    canonical,
+                    grant.created_at
+                ],
+            )?;
+            self.recompute_high_water_for_master(&grant.master)?;
+        } else if event.kind == KIND_REVOCATION {
+            let rev_ev = parse_revocation(event)?;
+            self.conn.execute(
+                r#"
+                INSERT OR IGNORE INTO revocations
+                    (event_id, master, revoked_delegation, revoked_delegate, raw_json, created_at)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                "#,
+                params![
+                    rev_ev.event_id,
+                    rev_ev.master,
+                    rev_ev.revoked_delegation,
+                    rev_ev.revoked_delegate,
+                    canonical,
+                    rev_ev.created_at
+                ],
+            )?;
+            self.recompute_high_water_for_master(&rev_ev.master)?;
+        } else if let Some((slot, revision, st)) = versioned {
+            let resolver = self.build_delegation_resolver()?;
+            let auth = resolver.resolve(event);
+            if !auth.is_revoked_or_invalid_delegate {
+                self.upsert_entity_high_water(
+                    &auth.logical_author,
+                    event.kind,
+                    &slot,
+                    revision,
+                    &event.id,
+                    &st,
+                    &event.signer,
+                    auth.delegation_id.as_deref(),
+                )?;
+            }
         }
 
         Ok(inserted)
     }
 
-    fn update_high_water(
+    pub(super) fn update_high_water(
         &self,
         signer: &str,
         kind: i64,
@@ -142,7 +192,7 @@ impl LocalStore {
         Ok(events)
     }
 
-    /// Returns resolved `view: current` MIP-04 publications with anti-rollback enforcement.
+    /// Returns resolved `view: current` MIP-04 publications with MIP-10 revocation-safe precedence & anti-rollback.
     pub fn list_current_publications(
         &self,
         include_withdrawn: bool,
@@ -150,6 +200,7 @@ impl LocalStore {
         language_filter: Option<&str>,
         signer_filter: Option<&str>,
     ) -> Result<Vec<CurrentPublication>, CoreError> {
+        let resolver = self.build_delegation_resolver()?;
         let mut stmt = self.conn.prepare(
             "SELECT raw_json FROM events WHERE kind = ?1 ORDER BY created_at DESC, id DESC",
         )?;
@@ -158,7 +209,13 @@ impl LocalStore {
         for raw in rows {
             let raw = raw?;
             let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
-            if let Ok(parsed) = parse_publication(&ev) {
+            let auth = resolver.resolve(&ev);
+            if auth.is_revoked_or_invalid_delegate {
+                continue;
+            }
+            if let Ok(mut parsed) = parse_publication(&ev) {
+                parsed.logical_author = auth.logical_author;
+                parsed.delegation_id = auth.delegation_id;
                 pubs.push(parsed);
             }
         }
@@ -166,8 +223,8 @@ impl LocalStore {
         let resolved = resolve_current_publications(pubs);
         let mut out = Vec::new();
         for item in resolved {
-            if let Some((hw_rev, hw_id)) = self.get_high_water(
-                &item.current.signer,
+            if let Some((hw_rev, hw_id)) = self.get_entity_high_water(
+                &item.current.logical_author,
                 KIND_PUBLICATION,
                 &item.current.publication,
             )? {
@@ -182,7 +239,7 @@ impl LocalStore {
                 continue;
             }
             if let Some(signer) = signer_filter.filter(|s| !s.is_empty()) {
-                if item.current.signer != signer {
+                if item.current.logical_author != signer && item.current.signer != signer {
                     continue;
                 }
             }
@@ -201,39 +258,45 @@ impl LocalStore {
         Ok(out)
     }
 
-    /// Lists all stored revisions for a logical publication `(signer, kind=1, publication)`.
+    /// Lists all non-revoked stored revisions for a logical publication `(logical_author, kind=1, publication)`.
     pub fn list_publication_revisions(
         &self,
-        signer: &str,
+        logical_author: &str,
         publication: &str,
     ) -> Result<Vec<Publication>, CoreError> {
+        let resolver = self.build_delegation_resolver()?;
         let mut stmt = self.conn.prepare(
             r#"
             SELECT raw_json FROM events
-            WHERE signer = ?1 AND kind = ?2 AND publication = ?3
+            WHERE kind = ?1 AND publication = ?2
             ORDER BY revision DESC, id DESC
             "#,
         )?;
-        let rows = stmt.query_map(params![signer, KIND_PUBLICATION, publication], |row| {
+        let rows = stmt.query_map(params![KIND_PUBLICATION, publication], |row| {
             row.get::<_, String>(0)
         })?;
         let mut revs = Vec::new();
         for raw in rows {
             let raw = raw?;
             let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
-            revs.push(parse_publication(&ev)?);
+            let auth = resolver.resolve(&ev);
+            if auth.is_revoked_or_invalid_delegate {
+                continue;
+            }
+            if auth.logical_author != logical_author && ev.signer != logical_author {
+                continue;
+            }
+            let mut parsed = parse_publication(&ev)?;
+            parsed.logical_author = auth.logical_author;
+            parsed.delegation_id = auth.delegation_id;
+            revs.push(parsed);
         }
         Ok(revs)
     }
 
     /// Returns the next revision number (`highest_known + 1`, or `1` if new) for a publication.
     pub fn next_revision_for(&self, signer: &str, publication: &str) -> Result<i64, CoreError> {
-        match self.get_high_water(signer, KIND_PUBLICATION, publication)? {
-            Some((max_rev, _)) => max_rev
-                .checked_add(1)
-                .ok_or_else(|| CoreError::Validation("revision counter exhausted".to_string())),
-            None => Ok(1),
-        }
+        self.next_revision_for_kind(signer, KIND_PUBLICATION, publication)
     }
 
     pub fn get_high_water(

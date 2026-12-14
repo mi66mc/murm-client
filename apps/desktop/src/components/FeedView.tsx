@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import type {
+  AuthorProfile,
   LocalDraft,
   OutboxItem,
   Publication,
@@ -36,6 +37,7 @@ interface FeedViewProps {
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
   activePubkey: string | null;
+  authorProfiles: Record<string, AuthorProfile>;
   hasMultipleProfiles: boolean;
   showAllMyProfiles: boolean;
   onToggleAllMyProfiles: (v: boolean) => void;
@@ -68,6 +70,7 @@ interface FeedViewProps {
   onNewPublication: () => void;
   onEdit: (pub: Publication) => void;
   onWithdraw: (publication: string) => void;
+  onNotify: (msg: string, isError?: boolean) => void;
 }
 
 export function pubItemKey(item: QueryResultItem): string {
@@ -87,6 +90,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   selectedKey,
   onSelect,
   activePubkey,
+  authorProfiles,
   hasMultipleProfiles,
   showAllMyProfiles,
   onToggleAllMyProfiles,
@@ -119,6 +123,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onNewPublication,
   onEdit,
   onWithdraw,
+  onNotify,
 }) => {
   const outboxIds = React.useMemo(
     () => new Set(outbox.map((o) => o.event_id)),
@@ -398,6 +403,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   <FeedListItem
                     key={key}
                     item={item}
+                    authorProfiles={authorProfiles}
                     isSelected={key === selectedKey}
                     isStarred={starredSet.has(starKey(p.signer, p.publication))}
                     isQueued={outboxIds.has(p.event_id)}
@@ -429,6 +435,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <ArticleReader
             item={selectedItem}
             activePubkey={activePubkey}
+            authorProfiles={authorProfiles}
             isStarred={starredSet.has(
               starKey(selectedItem.current.signer, selectedItem.current.publication)
             )}
@@ -436,6 +443,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             onBack={() => onSelect(null)}
             onEdit={onEdit}
             onWithdraw={onWithdraw}
+            onNotify={onNotify}
           />
         ) : (
           <div className="reader-placeholder">

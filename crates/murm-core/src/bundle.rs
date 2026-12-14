@@ -4,8 +4,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
-use crate::event::Event;
-use crate::publication::{KIND_PUBLICATION, parse_publication};
+use crate::event::{Event, validate_known_kind};
 
 /// Default safety bounds for streaming `.murm` offline NDJSON bundles (MIP-06).
 pub const DEFAULT_MAX_LINE_BYTES: usize = 1_048_576; // 1 MiB per event line
@@ -131,14 +130,12 @@ pub fn import_bundle_ndjson<R: Read>(
 
         match Event::from_strict_json_bytes(&line_buf) {
             Ok(ev) => {
-                if ev.kind == KIND_PUBLICATION {
-                    if let Err(err) = parse_publication(&ev) {
-                        errors.push(BundleLineError {
-                            line_number,
-                            reason: format!("invalid kind 1 publication: {err}"),
-                        });
-                        continue;
-                    }
+                if let Err(err) = validate_known_kind(&ev) {
+                    errors.push(BundleLineError {
+                        line_number,
+                        reason: format!("invalid kind {} event: {err}", ev.kind),
+                    });
+                    continue;
                 }
                 if !seen_ids.insert(ev.id.clone()) {
                     duplicate_count += 1;
@@ -223,6 +220,7 @@ mod tests {
             language: Some("en".to_string()),
             references: vec![],
             content: Some("Carried over USB.".to_string()),
+            delegation: None,
         }
         .into_unsigned_event(signer, 1710000100)
         .unwrap()

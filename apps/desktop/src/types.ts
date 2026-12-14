@@ -38,10 +38,13 @@ export interface RelayConfig {
 export interface RelayInfo {
   protocol: string;
   versions: number[];
+  relay_pubkey?: string | null;
   profiles: string[];
   accepted_kinds: number[];
   validated_kinds: number[];
   accept_unknown_kinds: boolean;
+  supports_relay_announcements?: boolean;
+  supports_delegation?: boolean;
   raw_json: string;
 }
 
@@ -57,6 +60,8 @@ export interface PublicationReference {
 export interface Publication {
   event_id: string;
   signer: string;
+  logical_author?: string;
+  delegation_id?: string | null;
   created_at: number;
   publication: string;
   revision: number;
@@ -220,4 +225,165 @@ export interface BundleImportSummary {
   duplicate_count: number;
   error_count: number;
   errors: string[];
+}
+
+// --- MIP-11: Profiles (kind: 0) & Comments (kind: 2) ---
+
+export interface ProfileLink {
+  label: string;
+  url: string;
+}
+
+export interface AuthorProfile {
+  event_id: string;
+  signer: string;
+  logical_author: string;
+  created_at: number;
+  revision: number;
+  status: "published" | "withdrawn";
+  name?: string;
+  display_name?: string;
+  about?: string;
+  website?: string;
+  avatar?: string;
+  links: ProfileLink[];
+}
+
+export interface PublishProfileInput {
+  name?: string;
+  display_name?: string;
+  about?: string;
+  website?: string;
+  avatar?: string;
+  links: ProfileLink[];
+  offline_only: boolean;
+  delegation?: string;
+}
+
+export interface Comment {
+  event_id: string;
+  signer: string;
+  logical_author: string;
+  created_at: number;
+  comment: string;
+  revision: number;
+  status: "published" | "withdrawn";
+  reply_to: string;
+  root?: string;
+  language?: string;
+  content?: string | null;
+}
+
+export interface PublishCommentInput {
+  comment?: string;
+  reply_to: string;
+  root?: string;
+  language?: string;
+  content: string;
+  offline_only: boolean;
+  delegation?: string;
+}
+
+export interface FetchCommentsResponse {
+  comments: Comment[];
+  fetched: number;
+  newly_cached: number;
+  errors: string[];
+}
+
+// --- MIP-06: Relay Announcements (kind: 4) & User Relay Lists (kind: 5) ---
+
+export type AnnouncedTransportType = "https" | "onion";
+
+export interface AnnouncedTransport {
+  type: AnnouncedTransportType;
+  url: string;
+}
+
+export interface RelayAnnouncement {
+  event_id: string;
+  relay_pubkey: string;
+  created_at: number;
+  revision: number;
+  status: "published" | "withdrawn";
+  expires_at: number;
+  transports: AnnouncedTransport[];
+  name?: string;
+  description?: string;
+  profiles: string[];
+  accepted_kinds: number[];
+}
+
+export interface DiscoverRelaysResponse {
+  announcements: RelayAnnouncement[];
+  fetched_count: number;
+  newly_cached: number;
+  errors: string[];
+}
+
+export type RelayRole = "both" | "read" | "write";
+
+export interface RelayListEntry {
+  url: string;
+  transport: AnnouncedTransportType;
+  role: RelayRole;
+}
+
+export interface UserRelayList {
+  event_id: string;
+  signer: string;
+  logical_author: string;
+  created_at: number;
+  revision: number;
+  status: "published" | "withdrawn";
+  relays: RelayListEntry[];
+}
+
+export interface PublishRelayListInput {
+  relays: RelayListEntry[];
+  offline_only: boolean;
+  delegation?: string;
+}
+
+// --- MIP-10: Key Delegation (kind: 6) & Revocation (kind: 7) ---
+
+export interface DelegationGrant {
+  delegation_id: string;
+  master: string;
+  delegate: string;
+  created_at: number;
+  allowed_kinds: number[];
+  can_withdraw: boolean;
+  not_before?: number;
+  not_after?: number;
+}
+
+export interface Revocation {
+  event_id: string;
+  master: string;
+  created_at: number;
+  revoked_delegation?: string;
+  revoked_delegate?: string;
+}
+
+export interface DelegationsOverview {
+  issued_grants: DelegationGrant[];
+  received_grants: DelegationGrant[];
+  revocations: Revocation[];
+  revoked_grant_ids: string[];
+}
+
+export interface PublishDelegationInput {
+  delegate: string;
+  allowed_kinds: number[];
+  can_withdraw: boolean;
+  not_before?: number;
+  not_after?: number;
+  offline_only: boolean;
+}
+
+export interface PublishRevocationInput {
+  revoked_delegation?: string;
+  revoked_delegate?: string;
+  offline_only: boolean;
 }

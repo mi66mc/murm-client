@@ -67,6 +67,7 @@ pub async fn handle_publish(
         language,
         references: Vec::new(),
         content: Some(content),
+        delegation: None,
     }
     .into_unsigned_event(signer, created_at)?;
 
@@ -115,6 +116,7 @@ pub async fn handle_withdraw(
         language: None,
         references: Vec::new(),
         content: None,
+        delegation: None,
     }
     .into_unsigned_event(signer, created_at)?;
 
