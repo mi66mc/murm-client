@@ -1,29 +1,68 @@
 import React from "react";
 import {
-  AlertTriangle,
+  Download,
+  Edit3,
+  FileText,
   RefreshCw,
   Search,
   Send,
-  FileText,
-  Filter as FilterIcon,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  X,
 } from "lucide-react";
-import { formatUnixTime, shortHex } from "../api";
-import type { CurrentPublication, OutboxItem, Publication } from "../types";
+import type {
+  LocalDraft,
+  OutboxItem,
+  Publication,
+  QueryResultItem,
+  RelayConfig,
+} from "../types";
+import { AdvancedFilters } from "./AdvancedFilters";
 import { ArticleReader } from "./ArticleReader";
+import { DraftsSection } from "./DraftsSection";
+import { FeedListItem } from "./FeedListItem";
+import {
+  type AdvancedFilterState,
+  countActiveFilterFields,
+} from "./filterUtils";
+
+export type PostsSection = "feed" | "mine" | "starred";
 
 interface FeedViewProps {
-  items: CurrentPublication[];
+  section: PostsSection;
+  onSwitchSection: (section: PostsSection) => void;
+  items: QueryResultItem[];
   selectedKey: string | null;
   onSelect: (key: string | null) => void;
   activePubkey: string | null;
+  hasMultipleProfiles: boolean;
+  showAllMyProfiles: boolean;
+  onToggleAllMyProfiles: (v: boolean) => void;
+  drafts: LocalDraft[];
+  onEditDraft: (draft: LocalDraft) => void;
+  onDeleteDraft: (id: number) => void;
+  onExportMyPosts: () => void;
+  starredSet: Set<string>;
+  onToggleStar: (signer: string, publication: string) => void;
+  relays: RelayConfig[];
   syncing: boolean;
+  queryingRelays: boolean;
+  onFetchLatest10: () => Promise<void>;
   onSync: () => void;
   searchQuery: string;
   onSearchQuery: (q: string) => void;
-  topicFilter: string;
-  onTopicFilter: (t: string) => void;
-  includeWithdrawn: boolean;
-  onToggleWithdrawn: (v: boolean) => void;
+  advancedOpen: boolean;
+  onToggleAdvanced: () => void;
+  advancedFilters: AdvancedFilterState;
+  onAdvancedFiltersChange: (next: AdvancedFilterState) => void;
+  onApplyAdvancedFilters: (state: AdvancedFilterState) => Promise<void>;
+  onResetAdvancedFilters: () => void;
+  onFetchById: (eventId: string, relayId: number | null) => Promise<void>;
+  isShowingRelayResults: boolean;
+  hasMoreRelayPages: boolean;
+  onLoadMoreRelayResults: () => Promise<void>;
+  onClearRelayResults: () => void;
   outbox: OutboxItem[];
   onRetryOutbox: () => void;
   onNewPublication: () => void;
@@ -31,29 +70,61 @@ interface FeedViewProps {
   onWithdraw: (publication: string) => void;
 }
 
-export function pubItemKey(item: CurrentPublication): string {
-  return `${item.current.signer}:${item.current.publication}`;
+export function pubItemKey(item: QueryResultItem): string {
+  return item.is_raw_view
+    ? `raw:${item.current.event_id}`
+    : `${item.current.signer}:${item.current.publication}`;
+}
+
+export function starKey(signer: string, publication: string): string {
+  return `${signer}:${publication}`;
 }
 
 export const FeedView: React.FC<FeedViewProps> = ({
+  section,
+  onSwitchSection,
   items,
   selectedKey,
   onSelect,
   activePubkey,
+  hasMultipleProfiles,
+  showAllMyProfiles,
+  onToggleAllMyProfiles,
+  drafts,
+  onEditDraft,
+  onDeleteDraft,
+  onExportMyPosts,
+  starredSet,
+  onToggleStar,
+  relays,
   syncing,
+  queryingRelays,
+  onFetchLatest10,
   onSync,
   searchQuery,
   onSearchQuery,
-  topicFilter,
-  onTopicFilter,
-  includeWithdrawn,
-  onToggleWithdrawn,
+  advancedOpen,
+  onToggleAdvanced,
+  advancedFilters,
+  onAdvancedFiltersChange,
+  onApplyAdvancedFilters,
+  onResetAdvancedFilters,
+  onFetchById,
+  isShowingRelayResults,
+  hasMoreRelayPages,
+  onLoadMoreRelayResults,
+  onClearRelayResults,
   outbox,
   onRetryOutbox,
   onNewPublication,
   onEdit,
   onWithdraw,
 }) => {
+  const outboxIds = React.useMemo(
+    () => new Set(outbox.map((o) => o.event_id)),
+    [outbox]
+  );
+
   const filtered = React.useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return items;
@@ -64,7 +135,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
         (p.title ?? "").toLowerCase().includes(q) ||
         (p.summary ?? "").toLowerCase().includes(q) ||
         p.signer.toLowerCase().includes(q) ||
-        p.topics.some((t) => t.toLowerCase().includes(q))
+        p.topics.some((t) => t.toLowerCase().includes(q)) ||
+        (p.content ?? "").toLowerCase().includes(q)
       );
     });
   }, [items, searchQuery]);
@@ -74,31 +146,105 @@ export const FeedView: React.FC<FeedViewProps> = ({
     items.find((it) => pubItemKey(it) === selectedKey) ??
     null;
 
+  const activeFilterCount = countActiveFilterFields(advancedFilters);
+  const sectionTitle =
+    section === "feed" ? "Feed" : section === "mine" ? "My Posts" : "Starred";
+  const sectionSubtitle =
+    section === "feed"
+      ? isShowingRelayResults
+        ? `Live relay query (${advancedFilters.view})`
+        : `Local verified cache (${advancedFilters.view})`
+      : section === "mine"
+        ? "Your drafts, published works, withdrawals & offline queue"
+        : "Local favorites for active profile (never sent to relays)";
+
   return (
     <div className={`feed-layout ${selectedItem ? "has-selection" : ""}`}>
-      <section className="feed-list-pane" aria-label="Publications list">
-        <div className="pane-header">
-          <div>
-            <h2>Publications</h2>
-            <p className="muted-sm">Local verified view: current</p>
-          </div>
+      <section className="feed-list-pane" aria-label={`${sectionTitle} list`}>
+        <div className="mobile-section-tabs">
           <button
             type="button"
-            className="btn btn-secondary"
-            onClick={onSync}
-            disabled={syncing}
-            title="Sync all enabled relays"
+            className={section === "feed" ? "is-active" : ""}
+            onClick={() => onSwitchSection("feed")}
           >
-            <RefreshCw size={16} className={syncing ? "spin" : ""} />
-            <span>{syncing ? "Syncing…" : "Sync"}</span>
+            Feed
+          </button>
+          <button
+            type="button"
+            className={section === "mine" ? "is-active" : ""}
+            onClick={() => onSwitchSection("mine")}
+          >
+            My Posts
+          </button>
+          <button
+            type="button"
+            className={section === "starred" ? "is-active" : ""}
+            onClick={() => onSwitchSection("starred")}
+          >
+            Starred
           </button>
         </div>
 
-        {outbox.length > 0 && (
+        <div className="pane-header">
+          <div className="pane-header-title">
+            <h2>{sectionTitle}</h2>
+            <p className="muted-sm">{sectionSubtitle}</p>
+          </div>
+
+          {section === "feed" && (
+            <div className="header-btn-group">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={onFetchLatest10}
+                disabled={queryingRelays}
+                title="Fetch the 10 most recent publications from enabled relays (POST /events/query)"
+              >
+                <Sparkles size={14} className={queryingRelays ? "spin" : ""} />
+                <span>{queryingRelays ? "Fetching…" : "Latest 10"}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onSync}
+                disabled={syncing}
+                title="Full incremental sync from all enabled relays (POST /events/sync)"
+              >
+                <RefreshCw size={14} className={syncing ? "spin" : ""} />
+                <span className="hide-xs">{syncing ? "Syncing…" : "Sync"}</span>
+              </button>
+            </div>
+          )}
+
+          {section === "mine" && (
+            <div className="header-btn-group">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onExportMyPosts}
+                disabled={!activePubkey}
+                title="Export all signed events from active profile as a .murm bundle"
+              >
+                <Download size={14} />
+                <span className="hide-xs">.murm</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={onNewPublication}
+              >
+                <Edit3 size={14} />
+                <span>Write</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {outbox.length > 0 && (section === "feed" || section === "mine") && (
           <div className="outbox-strip">
             <div>
               <strong>{outbox.length} queued offline</strong>
-              <span>Not yet acknowledged by a relay</span>
+              <span>Signed locally, waiting for relay ack</span>
             </div>
             <button type="button" className="btn btn-sm" onClick={onRetryOutbox}>
               <Send size={13} /> Retry
@@ -107,103 +253,173 @@ export const FeedView: React.FC<FeedViewProps> = ({
         )}
 
         <div className="feed-filters">
-          <div className="input-with-icon">
-            <Search size={15} />
-            <input
-              type="search"
-              placeholder="Filter local cache…"
-              value={searchQuery}
-              onChange={(e) => onSearchQuery(e.target.value)}
-            />
-          </div>
           <div className="filter-row">
-            <div className="input-with-icon input-compact">
-              <FilterIcon size={14} />
+            <div className="input-with-icon">
+              <Search size={15} />
               <input
-                type="text"
-                placeholder="Topic…"
-                value={topicFilter}
-                onChange={(e) => onTopicFilter(e.target.value)}
+                type="search"
+                placeholder={
+                  section === "feed"
+                    ? "Search cached articles…"
+                    : section === "mine"
+                      ? "Search your posts…"
+                      : "Search starred…"
+                }
+                value={searchQuery}
+                onChange={(e) => onSearchQuery(e.target.value)}
               />
             </div>
+
+            {section === "feed" && (
+              <button
+                type="button"
+                className={`btn btn-secondary btn-sm ${advancedOpen ? "is-active-filter" : ""}`}
+                onClick={onToggleAdvanced}
+                title="Toggle MIP-03 / MIP-04 advanced protocol filters"
+              >
+                <SlidersHorizontal size={14} />
+                <span>Filters</span>
+                {activeFilterCount > 0 && (
+                  <span className="filter-badge">{activeFilterCount}</span>
+                )}
+              </button>
+            )}
+          </div>
+
+          {section === "mine" && hasMultipleProfiles && (
             <label className="checkbox-inline">
               <input
                 type="checkbox"
-                checked={includeWithdrawn}
-                onChange={(e) => onToggleWithdrawn(e.target.checked)}
+                checked={showAllMyProfiles}
+                onChange={(e) => onToggleAllMyProfiles(e.target.checked)}
               />
-              <span>Withdrawn</span>
+              <span>Show signed posts from all local profiles</span>
             </label>
-          </div>
+          )}
+
+          {section === "feed" && isShowingRelayResults && (
+            <div className="relay-result-bar">
+              <span>
+                Relay query: <strong>{items.length}</strong> result(s)
+              </span>
+              <button
+                type="button"
+                className="btn-inline"
+                onClick={onClearRelayResults}
+              >
+                <X size={13} /> Back to local cache
+              </button>
+            </div>
+          )}
+
+          {section === "feed" && advancedOpen && (
+            <AdvancedFilters
+              value={advancedFilters}
+              relays={relays}
+              activePubkey={activePubkey}
+              busy={queryingRelays}
+              onChange={onAdvancedFiltersChange}
+              onApply={onApplyAdvancedFilters}
+              onReset={onResetAdvancedFilters}
+              onFetchById={onFetchById}
+            />
+          )}
         </div>
 
         <div className="feed-cards">
+          {section === "mine" && (
+            <DraftsSection
+              drafts={drafts}
+              onEditDraft={onEditDraft}
+              onDeleteDraft={onDeleteDraft}
+            />
+          )}
+
+          {section === "mine" && drafts.length > 0 && filtered.length > 0 && (
+            <div className="sublist-label">Signed Publications ({filtered.length})</div>
+          )}
+
           {filtered.length === 0 ? (
-            <div className="empty-state">
-              <FileText size={32} />
-              <h3>No publications cached yet</h3>
-              <p>
-                Write a signed article locally, sync from a relay, or import a{" "}
-                <code>.murm</code> offline bundle.
-              </p>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={onNewPublication}
-              >
-                Write first publication
-              </button>
-            </div>
+            section === "mine" && drafts.length > 0 ? null : (
+              <div className="empty-state">
+                {section === "starred" ? <Star size={32} /> : <FileText size={32} />}
+                <h3>
+                  {section === "feed"
+                    ? "No publications found"
+                    : section === "mine"
+                      ? activePubkey
+                        ? "No posts signed by this profile yet"
+                        : "No active signing profile"
+                      : "No starred publications yet"}
+                </h3>
+                <p>
+                  {section === "feed"
+                    ? "Click Latest 10 to pull recent posts from your relays, run Sync, or write a local article."
+                    : section === "mine"
+                      ? "Write a draft locally or publish a signed article with your active Ed25519 profile."
+                      : "Star any publication in the Feed or Reader to bookmark it locally for this profile."}
+                </p>
+                {section === "feed" && (
+                  <div className="form-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={onFetchLatest10}
+                      disabled={queryingRelays}
+                    >
+                      <Sparkles size={15} /> Fetch Latest 10
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={onNewPublication}
+                    >
+                      Write article
+                    </button>
+                  </div>
+                )}
+                {section === "mine" && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={onNewPublication}
+                  >
+                    Write first publication
+                  </button>
+                )}
+              </div>
+            )
           ) : (
-            filtered.map((item) => {
-              const key = pubItemKey(item);
-              const p = item.current;
-              const isSelected = key === selectedKey;
-              return (
+            <>
+              {filtered.map((item) => {
+                const key = pubItemKey(item);
+                const p = item.current;
+                return (
+                  <FeedListItem
+                    key={key}
+                    item={item}
+                    isSelected={key === selectedKey}
+                    isStarred={starredSet.has(starKey(p.signer, p.publication))}
+                    isQueued={outboxIds.has(p.event_id)}
+                    onSelect={() => onSelect(key)}
+                    onToggleStar={() => onToggleStar(p.signer, p.publication)}
+                  />
+                );
+              })}
+
+              {section === "feed" && isShowingRelayResults && hasMoreRelayPages && (
                 <button
-                  key={key}
                   type="button"
-                  className={`pub-card ${isSelected ? "is-selected" : ""} ${
-                    p.status === "withdrawn" ? "is-withdrawn" : ""
-                  }`}
-                  onClick={() => onSelect(key)}
+                  className="btn btn-secondary load-more-btn"
+                  disabled={queryingRelays}
+                  onClick={onLoadMoreRelayResults}
                 >
-                  <div className="pub-card-top">
-                    <span className="pub-card-title">
-                      {p.title || p.publication}
-                    </span>
-                    <span className="rev-badge">r{p.revision}</span>
-                  </div>
-                  {p.summary ? (
-                    <p className="pub-card-excerpt">{p.summary}</p>
-                  ) : p.content ? (
-                    <p className="pub-card-excerpt">
-                      {p.content.slice(0, 120).replace(/\s+/g, " ")}
-                    </p>
-                  ) : (
-                    <p className="pub-card-excerpt muted">Withdrawn revision</p>
-                  )}
-                  <div className="pub-card-meta">
-                    <code>{shortHex(p.signer, 6, 4)}</code>
-                    <span>{formatUnixTime(p.created_at)}</span>
-                    {item.has_conflict && (
-                      <span className="conflict-tag" title="Revision conflict">
-                        <AlertTriangle size={12} /> conflict
-                      </span>
-                    )}
-                  </div>
-                  {p.topics.length > 0 && (
-                    <div className="topic-row compact">
-                      {p.topics.slice(0, 4).map((t) => (
-                        <span key={t} className="topic-chip">
-                          #{t}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  {queryingRelays
+                    ? "Loading more…"
+                    : `Load more (${advancedFilters.limit})`}
                 </button>
-              );
-            })
+              )}
+            </>
           )}
         </div>
       </section>
@@ -213,6 +429,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <ArticleReader
             item={selectedItem}
             activePubkey={activePubkey}
+            isStarred={starredSet.has(
+              starKey(selectedItem.current.signer, selectedItem.current.publication)
+            )}
+            onToggleStar={onToggleStar}
             onBack={() => onSelect(null)}
             onEdit={onEdit}
             onWithdraw={onWithdraw}

@@ -1,13 +1,22 @@
 import React, { useState } from "react";
-import { BookOpen, Edit3, Plus, Send, Trash2, WifiOff, X } from "lucide-react";
+import { BookOpen, Edit3, Plus, Save, Send, Trash2, WifiOff, X } from "lucide-react";
 import { SafeMarkdown } from "../markdown";
-import type { Publication, PublicationReference, PublishInput } from "../types";
+import type {
+  LocalDraft,
+  Publication,
+  PublicationReference,
+  PublishInput,
+  SaveDraftInput,
+} from "../types";
 
 interface ComposerModalProps {
   initial?: Publication | null;
+  initialDraft?: LocalDraft | null;
+  canSign: boolean;
   defaultPowBits: number;
   submitting: boolean;
   onClose: () => void;
+  onSaveDraft: (input: SaveDraftInput) => Promise<void>;
   onSubmit: (input: PublishInput) => Promise<void>;
 }
 
@@ -23,24 +32,43 @@ function slugify(title: string): string {
 
 export const ComposerModal: React.FC<ComposerModalProps> = ({
   initial,
+  initialDraft,
+  canSign,
   defaultPowBits,
   submitting,
   onClose,
+  onSaveDraft,
   onSubmit,
 }) => {
   const isRevision = Boolean(initial);
-  const [slug, setSlug] = useState(initial?.publication ?? "");
-  const [slugTouched, setSlugTouched] = useState(isRevision);
-  const [title, setTitle] = useState(initial?.title ?? "");
-  const [summary, setSummary] = useState(initial?.summary ?? "");
-  const [topicsRaw, setTopicsRaw] = useState((initial?.topics ?? []).join(", "));
-  const [language, setLanguage] = useState(initial?.language ?? "");
-  const [content, setContent] = useState(initial?.content ?? "");
-  const [references, setReferences] = useState<PublicationReference[]>(
-    initial?.references ?? []
+  const [draftId, setDraftId] = useState<number | null>(initialDraft?.id ?? null);
+  const [slug, setSlug] = useState(
+    initialDraft?.publication ?? initial?.publication ?? ""
   );
-  const [powBits, setPowBits] = useState<number>(defaultPowBits);
+  const [slugTouched, setSlugTouched] = useState(
+    isRevision || Boolean(initialDraft?.publication)
+  );
+  const [title, setTitle] = useState(initialDraft?.title ?? initial?.title ?? "");
+  const [summary, setSummary] = useState(
+    initialDraft?.summary ?? initial?.summary ?? ""
+  );
+  const [topicsRaw, setTopicsRaw] = useState(
+    (initialDraft?.topics ?? initial?.topics ?? []).join(", ")
+  );
+  const [language, setLanguage] = useState(
+    initialDraft?.language ?? initial?.language ?? ""
+  );
+  const [content, setContent] = useState(
+    initialDraft?.content ?? initial?.content ?? ""
+  );
+  const [references, setReferences] = useState<PublicationReference[]>(
+    initialDraft?.references ?? initial?.references ?? []
+  );
+  const [powBits, setPowBits] = useState<number>(
+    initialDraft?.pow_bits ?? defaultPowBits
+  );
   const [previewMode, setPreviewMode] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleTitleChange = (val: string) => {
@@ -57,10 +85,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
     ]);
   };
 
-  const updateRef = (
-    idx: number,
-    patch: Partial<PublicationReference>
-  ) => {
+  const updateRef = (idx: number, patch: Partial<PublicationReference>) => {
     setReferences((prev) =>
       prev.map((r, i) => (i === idx ? { ...r, ...patch } : r))
     );
@@ -70,8 +95,60 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
     setReferences((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const parseTopicsAndRefs = () => {
+    const topics = topicsRaw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const cleanRefs: PublicationReference[] = references
+      .filter((r) => r.id.trim() || r.title.trim())
+      .map((r) => ({
+        id: r.id.trim(),
+        title: r.title.trim(),
+        published: r.published?.trim() || undefined,
+        url: r.url?.trim() || undefined,
+        note: r.note?.trim() || undefined,
+      }));
+    return { topics, cleanRefs };
+  };
+
+  const handleSaveDraftClick = async () => {
+    setError(null);
+    if (!slug.trim() && !title.trim() && !content.trim()) {
+      setError("Add a title, slug, or content before saving a draft.");
+      return;
+    }
+    const { topics, cleanRefs } = parseTopicsAndRefs();
+    setSavingDraft(true);
+    try {
+      await onSaveDraft({
+        id: draftId,
+        publication: slug.trim() || slugify(title.trim()) || "untitled-draft",
+        title: title.trim() || undefined,
+        summary: summary.trim() || undefined,
+        topics,
+        language: language.trim() || undefined,
+        references: cleanRefs,
+        content,
+        pow_bits: powBits,
+      });
+      setDraftId(draftId);
+      onClose();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
   const submitForm = async (offlineOnly: boolean) => {
     setError(null);
+    if (!canSign) {
+      setError(
+        "Active signing profile is locked or not configured. Save as Draft, or unlock your profile in Identities."
+      );
+      return;
+    }
     const cleanSlug = slug.trim();
     if (!cleanSlug) {
       setError("Publication slug is required (e.g. my-first-article).");
@@ -82,20 +159,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
       return;
     }
 
-    const topics = topicsRaw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    const cleanRefs: PublicationReference[] = references
-      .filter((r) => r.id.trim() || r.title.trim())
-      .map((r) => ({
-        id: r.id.trim(),
-        title: r.title.trim(),
-        published: r.published?.trim() || undefined,
-        url: r.url?.trim() || undefined,
-        note: r.note?.trim() || undefined,
-      }));
+    const { topics, cleanRefs } = parseTopicsAndRefs();
 
     try {
       await onSubmit({
@@ -108,6 +172,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
         content,
         pow_bits: powBits > 0 ? powBits : undefined,
         offline_only: offlineOnly,
+        draft_id: draftId ?? undefined,
       });
     } catch (err) {
       setError(String(err));
@@ -115,17 +180,24 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Compose publication">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Compose publication"
+    >
       <div className="modal-sheet composer-sheet">
         <div className="modal-header">
           <div>
             <h2>
               {isRevision
                 ? `Revise "${initial?.publication}" (next r${(initial?.revision ?? 0) + 1})`
-                : "New Publication"}
+                : initialDraft
+                  ? `Edit Draft — ${initialDraft.title || initialDraft.publication}`
+                  : "New Publication"}
             </h2>
             <p className="muted-sm">
-              MIP-04 CommonMark · Signed locally with Ed25519
+              MIP-04 CommonMark · Save unsigned draft locally or sign with Ed25519
             </p>
           </div>
           <div className="modal-header-actions">
@@ -153,7 +225,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
 
           <div className="form-grid-2">
             <label className="field">
-              <span>Title</span>
+              <span>Title (header.title)</span>
               <input
                 type="text"
                 value={title}
@@ -177,7 +249,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
           </div>
 
           <label className="field">
-            <span>Summary (optional)</span>
+            <span>Summary (header.summary, optional)</span>
             <input
               type="text"
               value={summary}
@@ -188,7 +260,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
 
           <div className="form-grid-3">
             <label className="field">
-              <span>Topics (comma-separated)</span>
+              <span>Topics (header.topics, comma-separated)</span>
               <input
                 type="text"
                 value={topicsRaw}
@@ -197,7 +269,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
               />
             </label>
             <label className="field">
-              <span>Language (BCP 47)</span>
+              <span>Language (header.language, BCP 47)</span>
               <input
                 type="text"
                 value={language}
@@ -206,7 +278,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
               />
             </label>
             <label className="field">
-              <span>Event PoW Bits (0 = off)</span>
+              <span>Event PoW Bits (header.pow, 0 = off)</span>
               <input
                 type="number"
                 min={0}
@@ -278,25 +350,39 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
           </div>
         </div>
 
-        <div className="modal-footer">
+        <div className="modal-footer composer-footer">
           <button
             type="button"
-            className="btn btn-secondary"
-            disabled={submitting}
-            onClick={() => submitForm(true)}
+            className="btn btn-ghost"
+            disabled={submitting || savingDraft}
+            onClick={handleSaveDraftClick}
+            title="Save locally without signing (appears in My Posts → Drafts)"
           >
-            <WifiOff size={16} />
-            <span>Save Offline</span>
+            <Save size={16} />
+            <span>{savingDraft ? "Saving…" : "Save Draft"}</span>
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={submitting}
-            onClick={() => submitForm(false)}
-          >
-            <Send size={16} />
-            <span>{submitting ? "Signing & Publishing…" : "Sign & Publish"}</span>
-          </button>
+
+          <div className="composer-footer-right">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={submitting || savingDraft || !canSign}
+              onClick={() => submitForm(true)}
+              title="Sign with Ed25519 and queue in local offline outbox"
+            >
+              <WifiOff size={16} />
+              <span>Save Offline</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={submitting || savingDraft || !canSign}
+              onClick={() => submitForm(false)}
+            >
+              <Send size={16} />
+              <span>{submitting ? "Signing & Publishing…" : "Sign & Publish"}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

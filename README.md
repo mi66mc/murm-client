@@ -36,20 +36,27 @@ murm-client/
 ├── crates/
 │   ├── murm-core/                    # Reusable pure-Rust protocol SDK
 │   │   ├── src/
-│   │   │   ├── json.rs               # Strict MIP-01 JSON parser & RFC 8785 JCS UTF-16 serializer
+│   │   │   ├── json/                 # Strict MIP-01 JSON parser, safe-int number parser & JCS UTF-16
 │   │   │   ├── event.rs              # MIP-01 envelope & MIP-02 SHA-256 / Ed25519 signing
 │   │   │   ├── pow.rs                # Multi-threaded event-bound & submission-bound PoW miner
-│   │   │   ├── publication.rs        # MIP-04 kind:1 validation & view:current resolution
+│   │   │   ├── publication/          # MIP-04 kind:1 models, reference validation & view:current
 │   │   │   ├── keys.rs               # Multi-profile Ed25519 keystore (Argon2id + XChaCha20-Poly1305)
-│   │   │   ├── store.rs              # Local SQLite cache, high-water state, cursors, outbox
-│   │   │   ├── transport.rs          # MIP-03 HTTP client, stealth-https, fail-closed SOCKS5/.onion
+│   │   │   ├── store/                # SQLite schema, events, relays/outbox, per-profile stars/drafts, MIP-03/04 query engine
+│   │   │   ├── transport/            # MIP-03 HTTP client, stealth-https redaction & fail-closed SOCKS5/.onion
 │   │   │   └── bundle.rs             # MIP-06 streaming .murm NDJSON import/export
 │   │   └── tests/protocol_vectors.rs # Rejection vectors, MIP-04 lifecycle, PoW, bundles, fail-closed
 │   └── murm-cli/                     # Minimal CLI sharing the same local SQLite & profiles
 └── apps/
     └── desktop/                      # Responsive Tauri v2 + React + TypeScript application
-        ├── src/                      # Safe CommonMark renderer, Feed, Reader, Composer, Relays, Identities, Settings
-        └── src-tauri/                # Tauri v2 commands & strict CSP configuration
+        ├── src/
+        │   ├── hooks/                # Centralized Tauri client state & query pagination hook
+        │   ├── components/           # Sidebar, MobileTabBar, Feed/My Posts/Starred, AdvancedFilters, Reader, Composer, Relays, Identities, Settings
+        │   ├── styles/               # Modular stylesheets (tokens, layout, feed, reader, forms, responsive)
+        │   └── markdown.tsx          # Safe zero-XSS CommonMark + GFM + [@id] citations renderer
+        └── src-tauri/
+            └── src/
+                ├── state.rs          # Multi-profile in-memory keystore & AppState
+                └── commands/         # Modular Tauri commands (identity, relays, publications)
 ```
 
 ---

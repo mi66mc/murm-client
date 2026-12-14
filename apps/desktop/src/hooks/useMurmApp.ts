@@ -1,0 +1,541 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, isTauriRuntime, shortHex } from "../api";
+import {
+  type AdvancedFilterState,
+  compileProtocolFilters,
+  createDefaultAdvancedFilters,
+} from "../components/filterUtils";
+import { type PostsSection, pubItemKey, starKey } from "../components/FeedView";
+import type { ThemeMode } from "../components/SettingsView";
+import type { NavTab } from "../components/Sidebar";
+import type {
+  ClientSettings,
+  IdentityStatus,
+  LocalDraft,
+  OutboxItem,
+  ProtocolFilter,
+  Publication,
+  PublishInput,
+  QueryResultItem,
+  RelayConfig,
+  SaveDraftInput,
+  StarredKey,
+} from "../types";
+
+const DEFAULT_SETTINGS: ClientSettings = {
+  tor_fail_closed: false,
+  socks5_proxy: "socks5h://127.0.0.1:9050",
+  auto_pow_max_bits: 22,
+  default_event_pow_bits: 0,
+  timestamp_coarsening_seconds: 0,
+};
+
+const EMPTY_IDENTITY: IdentityStatus = {
+  has_keystore: false,
+  unlocked: false,
+  encrypted: false,
+  pubkey: null,
+  label: null,
+  profiles: [],
+};
+
+export function useMurmApp() {
+  const [tab, setTab] = useState<NavTab>("feed");
+  const [lastPostsSection, setLastPostsSection] = useState<PostsSection>("feed");
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    const saved = localStorage.getItem("murm-theme");
+    return saved === "light" || saved === "dark" ? saved : "system";
+  });
+
+  const [identity, setIdentity] = useState<IdentityStatus>(EMPTY_IDENTITY);
+  const [settings, setSettings] = useState<ClientSettings>(DEFAULT_SETTINGS);
+  const [relays, setRelays] = useState<RelayConfig[]>([]);
+
+  const [feedItems, setFeedItems] = useState<QueryResultItem[]>([]);
+  const [myItems, setMyItems] = useState<QueryResultItem[]>([]);
+  const [starredItems, setStarredItems] = useState<QueryResultItem[]>([]);
+  const [starredKeys, setStarredKeys] = useState<StarredKey[]>([]);
+  const [drafts, setDrafts] = useState<LocalDraft[]>([]);
+  const [outbox, setOutbox] = useState<OutboxItem[]>([]);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showAllMyProfiles, setShowAllMyProfiles] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilterState>(
+    createDefaultAdvancedFilters
+  );
+  const [appliedLocalFilters, setAppliedLocalFilters] = useState<ProtocolFilter[]>([]);
+  const [appliedLocalView, setAppliedLocalView] = useState<"current" | "raw">("current");
+  const [appliedLocalLimit, setAppliedLocalLimit] = useState<number | undefined>(undefined);
+
+  const [relayQueryItems, setRelayQueryItems] = useState<QueryResultItem[] | null>(null);
+  const [relayQueryCursors, setRelayQueryCursors] = useState<Record<number, string>>({});
+  const [activeRelayQuerySpec, setActiveRelayQuerySpec] = useState<{
+    filters: ProtocolFilter[];
+    limit: number;
+    view: "current" | "raw";
+    relayId: number | null;
+  } | null>(null);
+
+  const [selectedPubKey, setSelectedPubKey] = useState<string | null>(null);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const [editingPub, setEditingPub] = useState<Publication | null>(null);
+  const [editingDraft, setEditingDraft] = useState<LocalDraft | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [queryingRelays, setQueryingRelays] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; isError: boolean } | null>(null);
+
+  const notify = useCallback((msg: string, isError = false) => {
+    setToast({ msg, isError });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  useEffect(() => {
+    localStorage.setItem("murm-theme", theme);
+    const root = document.documentElement;
+    if (theme === "system") {
+      root.removeAttribute("data-theme");
+    } else {
+      root.setAttribute("data-theme", theme);
+    }
+  }, [theme]);
+
+  const starredSet = useMemo(() => {
+    const s = new Set<string>();
+    for (const k of starredKeys) {
+      s.add(starKey(k.signer, k.publication));
+    }
+    return s;
+  }, [starredKeys]);
+
+  const loadCollections = useCallback(
+    async (idSnapshot?: IdentityStatus) => {
+      if (!isTauriRuntime()) return;
+      const activeId = idSnapshot ?? identity;
+      const feedFilters: ProtocolFilter[] =
+        appliedLocalFilters.length > 0
+          ? appliedLocalFilters
+          : [{ kinds: [1], header: [{ path: "/status", op: "eq", value: "published" }] }];
+
+      const mySigners = showAllMyProfiles
+        ? activeId.profiles.map((p) => p.pubkey)
+        : activeId.pubkey
+          ? [activeId.pubkey]
+          : [];
+
+      const [feedRes, myRes, starredRes, starsList, draftList, queued] =
+        await Promise.all([
+          api.queryLocalPublications({
+            filters: feedFilters,
+            view: appliedLocalView,
+            limit: appliedLocalLimit,
+          }),
+          mySigners.length > 0
+            ? api.queryLocalPublications({
+                filters: [{ kinds: [1], signers: mySigners }],
+                view: "current",
+              })
+            : Promise.resolve<QueryResultItem[]>([]),
+          api.queryLocalPublications({
+            filters: [],
+            view: "current",
+            starred_by_profile: "__active__",
+          }),
+          api.listStarredKeys(),
+          api.listDrafts(),
+          api.listOutbox(),
+        ]);
+
+      setFeedItems(feedRes);
+      setMyItems(myRes);
+      setStarredItems(starredRes);
+      setStarredKeys(starsList);
+      setDrafts(draftList);
+      setOutbox(queued);
+    },
+    [identity, appliedLocalFilters, appliedLocalView, appliedLocalLimit, showAllMyProfiles]
+  );
+
+  const loadAll = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const [idStatus, cfg, relayList] = await Promise.all([
+        api.getIdentityStatus(),
+        api.getSettings(),
+        api.listRelays(),
+      ]);
+      setIdentity(idStatus);
+      setSettings(cfg);
+      setRelays(relayList);
+      await loadCollections(idStatus);
+    } catch (err) {
+      notify(String(err), true);
+    }
+  }, [loadCollections, notify]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    loadCollections().catch((err) => notify(String(err), true));
+  }, [loadCollections, notify]);
+
+  const navigateToSection = (section: PostsSection) => {
+    setLastPostsSection(section);
+    setTab(section);
+    setSelectedPubKey(null);
+  };
+
+  const handleToggleStar = async (signer: string, publication: string) => {
+    try {
+      const nowStarred = await api.toggleStar(signer, publication);
+      await loadCollections();
+      notify(nowStarred ? "Added to local favorites." : "Removed from local favorites.");
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  const handleFetchLatest10 = async () => {
+    if (!isTauriRuntime()) return;
+    setQueryingRelays(true);
+    try {
+      const filters: ProtocolFilter[] = [
+        { kinds: [1], header: [{ path: "/status", op: "eq", value: "published" }] },
+      ];
+      const resp = await api.queryRelays({
+        filters,
+        limit: 10,
+        view: "current",
+        relay_id: null,
+      });
+      setRelayQueryItems(resp.items);
+      setRelayQueryCursors(resp.next_cursors);
+      setActiveRelayQuerySpec({ filters, limit: 10, view: "current", relayId: null });
+      await loadCollections();
+
+      const failures = resp.reports.filter((r) => !r.ok);
+      const totalNew = resp.reports.reduce((a, r) => a + r.newly_cached, 0);
+      if (failures.length > 0 && resp.items.length === 0) {
+        notify(`Relay query failed: ${failures[0].error}`, true);
+      } else {
+        notify(`Fetched ${resp.items.length} latest publication(s) (${totalNew} new cached).`);
+      }
+    } catch (err) {
+      notify(String(err), true);
+    } finally {
+      setQueryingRelays(false);
+    }
+  };
+
+  const handleApplyAdvancedFilters = async (state: AdvancedFilterState) => {
+    const compiled = compileProtocolFilters(state.groups, true);
+    if (state.source === "local") {
+      setRelayQueryItems(null);
+      setRelayQueryCursors({});
+      setActiveRelayQuerySpec(null);
+      setAppliedLocalFilters(compiled);
+      setAppliedLocalView(state.view);
+      setAppliedLocalLimit(state.limit);
+      notify("Local protocol filters applied.");
+      return;
+    }
+
+    setQueryingRelays(true);
+    try {
+      const queryFilters: ProtocolFilter[] = compiled.length > 0 ? compiled : [{ kinds: [1] }];
+      const resp = await api.queryRelays({
+        filters: queryFilters,
+        limit: state.limit,
+        view: state.view,
+        relay_id: state.relayId,
+      });
+      setRelayQueryItems(resp.items);
+      setRelayQueryCursors(resp.next_cursors);
+      setActiveRelayQuerySpec({
+        filters: queryFilters,
+        limit: state.limit,
+        view: state.view,
+        relayId: state.relayId,
+      });
+      await loadCollections();
+
+      const failures = resp.reports.filter((r) => !r.ok);
+      if (failures.length > 0 && resp.items.length === 0) {
+        notify(`Relay query failed: ${failures[0].error}`, true);
+      } else {
+        notify(`Relay query returned ${resp.items.length} event(s) (${state.view} view).`);
+      }
+    } catch (err) {
+      notify(String(err), true);
+    } finally {
+      setQueryingRelays(false);
+    }
+  };
+
+  const handleLoadMoreRelayResults = async () => {
+    if (!activeRelayQuerySpec || Object.keys(relayQueryCursors).length === 0) return;
+    setQueryingRelays(true);
+    try {
+      const resp = await api.queryRelays({
+        filters: activeRelayQuerySpec.filters,
+        limit: activeRelayQuerySpec.limit,
+        view: activeRelayQuerySpec.view,
+        relay_id: activeRelayQuerySpec.relayId,
+        cursors: relayQueryCursors,
+      });
+      setRelayQueryItems((prev) => {
+        const merged = [...(prev ?? [])];
+        const existing = new Set(merged.map(pubItemKey));
+        for (const item of resp.items) {
+          const k = pubItemKey(item);
+          if (!existing.has(k)) {
+            merged.push(item);
+            existing.add(k);
+          }
+        }
+        return merged;
+      });
+      setRelayQueryCursors(resp.next_cursors);
+      await loadCollections();
+      notify(`Loaded ${resp.items.length} more result(s).`);
+    } catch (err) {
+      notify(String(err), true);
+    } finally {
+      setQueryingRelays(false);
+    }
+  };
+
+  const handleResetAdvancedFilters = () => {
+    setAdvancedFilters(createDefaultAdvancedFilters());
+    setAppliedLocalFilters([]);
+    setAppliedLocalView("current");
+    setAppliedLocalLimit(undefined);
+    setRelayQueryItems(null);
+    setRelayQueryCursors({});
+    setActiveRelayQuerySpec(null);
+  };
+
+  const handleFetchById = async (eventId: string, relayId: number | null) => {
+    const res = await api.fetchEventById(eventId, relayId);
+    await loadCollections();
+    const fetchedItem: QueryResultItem = {
+      current: res.publication,
+      revision_count: 1,
+      has_conflict: false,
+      conflicting_event_ids: [],
+      is_raw_view: true,
+    };
+    setRelayQueryItems([fetchedItem]);
+    setRelayQueryCursors({});
+    setSelectedPubKey(pubItemKey(fetchedItem));
+    notify(
+      res.from_cache
+        ? `Loaded ${shortHex(eventId, 8, 6)} from local cache (${res.source_relay}).`
+        : `Fetched & verified ${shortHex(eventId, 8, 6)} from ${res.source_relay}.`
+    );
+  };
+
+  const handleSync = async () => {
+    if (!isTauriRuntime()) return;
+    setSyncing(true);
+    try {
+      const reports = await api.syncAllRelays();
+      await loadAll();
+      if (reports.length === 0) {
+        notify("No enabled relays configured. Add one in Relays.", true);
+      } else {
+        const totalNew = reports.reduce((acc, r) => acc + r.new_events, 0);
+        const failures = reports.filter((r) => !r.ok);
+        if (failures.length > 0) {
+          notify(`Synced ${totalNew} new events (${failures.length} relay error: ${failures[0].error})`, true);
+        } else {
+          notify(`Synced ${totalNew} new verified events across ${reports.length} relay(s).`);
+        }
+      }
+    } catch (err) {
+      notify(String(err), true);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleSaveDraft = async (input: SaveDraftInput) => {
+    await api.saveDraft(input);
+    await loadCollections();
+    notify("Draft saved locally (unsigned).");
+  };
+
+  const handleDeleteDraft = async (id: number) => {
+    if (!window.confirm("Delete this unsigned local draft?")) return;
+    try {
+      await api.deleteDraft(id);
+      await loadCollections();
+      notify("Draft deleted.");
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  const handleExportMyPosts = async () => {
+    try {
+      const ndjson = await api.exportMyPostsBundle();
+      if (!ndjson.trim()) {
+        notify("No signed posts by active profile to export.", true);
+        return;
+      }
+      const blob = new Blob([ndjson], { type: "application/x-murm-bundle+ndjson" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `murm-${identity.label || "profile"}-${Date.now()}.murm`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notify("Exported active profile's signed posts to .murm bundle.");
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  const handlePublish = async (input: PublishInput) => {
+    setSubmitting(true);
+    try {
+      const result = await api.publishPublication(input);
+      setComposerOpen(false);
+      setEditingPub(null);
+      setEditingDraft(null);
+      setRelayQueryItems(null);
+      await loadCollections();
+      if (identity.pubkey) {
+        setSelectedPubKey(`${identity.pubkey}:${input.publication}`);
+      }
+      setTab("mine");
+      setLastPostsSection("mine");
+      if (result.queued_offline) {
+        notify(`Signed r${result.revision} locally and queued in offline outbox.`);
+      } else {
+        const okCount = result.deliveries.filter((d) => d.ok).length;
+        notify(`Published r${result.revision} (acknowledged by ${okCount}/${result.deliveries.length} relay(s)).`);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleWithdraw = async (publication: string) => {
+    if (!window.confirm(`Publish a withdrawn revision for "${publication}"? Earlier revisions remain verifiable in history.`)) {
+      return;
+    }
+    try {
+      const result = await api.withdrawPublication(publication, false);
+      await loadCollections();
+      notify(
+        result.queued_offline
+          ? `Signed withdrawal r${result.revision} (queued offline).`
+          : `Published withdrawal r${result.revision}.`
+      );
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  const handleRetryOutbox = async () => {
+    try {
+      const reports = await api.retryOutbox();
+      await loadCollections();
+      const ok = reports.filter((r) => r.ok).length;
+      notify(`Outbox retry complete (${ok} relay acknowledgements).`);
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  const handleSaveSettings = async (next: ClientSettings) => {
+    try {
+      const saved = await api.saveSettings(next);
+      setSettings(saved);
+      notify("Settings saved.");
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  const handleQuickSwitchProfile = async (pubkey: string) => {
+    try {
+      const updated = await api.switchProfile(pubkey);
+      setIdentity(updated);
+      await loadCollections(updated);
+      notify(`Active profile: ${updated.label ?? shortHex(pubkey, 6, 4)}`);
+    } catch (err) {
+      notify(String(err), true);
+    }
+  };
+
+  return {
+    tab,
+    setTab,
+    lastPostsSection,
+    theme,
+    setTheme,
+    identity,
+    settings,
+    relays,
+    feedItems,
+    myItems,
+    starredItems,
+    starredKeys,
+    starredSet,
+    drafts,
+    outbox,
+    searchQuery,
+    setSearchQuery,
+    showAllMyProfiles,
+    setShowAllMyProfiles,
+    advancedOpen,
+    setAdvancedOpen,
+    advancedFilters,
+    setAdvancedFilters,
+    relayQueryItems,
+    setRelayQueryItems,
+    relayQueryCursors,
+    setRelayQueryCursors,
+    setActiveRelayQuerySpec,
+    selectedPubKey,
+    setSelectedPubKey,
+    composerOpen,
+    setComposerOpen,
+    editingPub,
+    setEditingPub,
+    editingDraft,
+    setEditingDraft,
+    submitting,
+    syncing,
+    queryingRelays,
+    toast,
+    notify,
+    loadAll,
+    navigateToSection,
+    handleToggleStar,
+    handleFetchLatest10,
+    handleApplyAdvancedFilters,
+    handleLoadMoreRelayResults,
+    handleResetAdvancedFilters,
+    handleFetchById,
+    handleSync,
+    handleSaveDraft,
+    handleDeleteDraft,
+    handleExportMyPosts,
+    handlePublish,
+    handleWithdraw,
+    handleRetryOutbox,
+    handleSaveSettings,
+    handleQuickSwitchProfile,
+  };
+}

@@ -7,17 +7,20 @@ import {
   Copy,
   Edit3,
   History,
+  Star,
   Trash2,
   Check,
   ExternalLink,
 } from "lucide-react";
 import { api, formatUnixTime, isSafeHttpUrl, shortHex } from "../api";
 import { SafeMarkdown } from "../markdown";
-import type { CurrentPublication, Publication } from "../types";
+import type { Publication, QueryResultItem } from "../types";
 
 interface ArticleReaderProps {
-  item: CurrentPublication;
+  item: QueryResultItem;
   activePubkey: string | null;
+  isStarred: boolean;
+  onToggleStar: (signer: string, publication: string) => void;
   onBack?: () => void;
   onEdit: (pub: Publication) => void;
   onWithdraw: (publication: string) => void;
@@ -26,6 +29,8 @@ interface ArticleReaderProps {
 export const ArticleReader: React.FC<ArticleReaderProps> = ({
   item,
   activePubkey,
+  isStarred,
+  onToggleStar,
   onBack,
   onEdit,
   onWithdraw,
@@ -56,8 +61,9 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
 
   const activePub =
     revisions.find((r) => r.event_id === selectedId) ?? item.current;
+  const latestPub = revisions[0] ?? item.current;
   const isOwner = activePubkey !== null && activePubkey === activePub.signer;
-  const isViewingHistorical = activePub.event_id !== item.current.event_id;
+  const isViewingHistorical = activePub.event_id !== latestPub.event_id;
 
   const handleCopyEventId = () => {
     navigator.clipboard?.writeText(activePub.event_id);
@@ -82,7 +88,7 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
               className="btn btn-ghost mobile-only"
               onClick={onBack}
             >
-              <ArrowLeft size={18} /> Feed
+              <ArrowLeft size={18} /> Back
             </button>
           )}
           <span className="mono-chip" title={activePub.publication}>
@@ -98,6 +104,20 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
         </div>
 
         <div className="reader-topbar-actions">
+          <button
+            type="button"
+            className={`btn btn-ghost star-btn ${isStarred ? "is-starred" : ""}`}
+            onClick={() => onToggleStar(activePub.signer, activePub.publication)}
+            title={
+              isStarred
+                ? "Remove from local favorites"
+                : "Star locally for active profile (never sent to relays)"
+            }
+          >
+            <Star size={16} fill={isStarred ? "currentColor" : "none"} />
+            <span className="hide-xs">{isStarred ? "Starred" : "Star"}</span>
+          </button>
+
           {revisions.length > 1 && (
             <label className="rev-select-wrap" title="Switch revision">
               <History size={15} />
@@ -108,7 +128,7 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
                 {revisions.map((rev) => (
                   <option key={rev.event_id} value={rev.event_id}>
                     r{rev.revision} ({rev.status}) · {shortHex(rev.event_id, 6, 4)}
-                    {rev.event_id === item.current.event_id ? " ★ current" : ""}
+                    {rev.event_id === latestPub.event_id ? " ★ current" : ""}
                   </option>
                 ))}
               </select>
@@ -130,16 +150,16 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => onEdit(item.current)}
+                onClick={() => onEdit(latestPub)}
               >
                 <Edit3 size={16} />
-                <span>{item.current.status === "withdrawn" ? "Restore" : "Revise"}</span>
+                <span>{latestPub.status === "withdrawn" ? "Restore" : "Revise"}</span>
               </button>
-              {item.current.status === "published" && (
+              {latestPub.status === "published" && (
                 <button
                   type="button"
                   className="btn btn-danger-ghost"
-                  onClick={() => onWithdraw(item.current.publication)}
+                  onClick={() => onWithdraw(latestPub.publication)}
                   title="Publish a withdrawn revision (MIP-04)"
                 >
                   <Trash2 size={16} />
@@ -174,9 +194,9 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
                 <button
                   type="button"
                   className="btn-inline"
-                  onClick={() => setSelectedId(item.current.event_id)}
+                  onClick={() => setSelectedId(latestPub.event_id)}
                 >
-                  Return to current (r{item.current.revision})
+                  Return to current (r{latestPub.revision})
                 </button>
               </span>
             </div>

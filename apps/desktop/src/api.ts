@@ -3,16 +3,24 @@ import type {
   BundleImportSummary,
   ClientSettings,
   CurrentPublication,
+  FetchByIdResult,
   IdentityStatus,
+  LocalDraft,
+  LocalQueryOptions,
   OutboxItem,
   Publication,
   PublishInput,
   PublishResult,
+  QueryResultItem,
   RelayConfig,
   RelayDeliveryReport,
   RelayInfo,
+  RelayQueryRequest,
+  RelayQueryResponse,
   RelaySyncReport,
   RelayTransport,
+  SaveDraftInput,
+  StarredKey,
 } from "./types";
 
 export function isTauriRuntime(): boolean {
@@ -95,8 +103,27 @@ export const api = {
   syncAllRelays: () => invoke<RelaySyncReport[]>("sync_all_relays"),
 
   exportBundleString: () => invoke<string>("export_bundle_string"),
+  exportMyPostsBundle: () => invoke<string>("export_my_posts_bundle"),
   importBundleString: (ndjson: string) =>
     invoke<BundleImportSummary>("import_bundle_string", { ndjson }),
+
+  toggleStar: (signer: string, publication: string) =>
+    invoke<boolean>("toggle_star", { signer, publication }),
+  listStarredKeys: () => invoke<StarredKey[]>("list_starred_keys"),
+
+  listDrafts: () => invoke<LocalDraft[]>("list_drafts"),
+  saveDraft: (input: SaveDraftInput) => invoke<LocalDraft>("save_draft", { input }),
+  deleteDraft: (id: number) => invoke<boolean>("delete_draft", { id }),
+
+  queryLocalPublications: (options: LocalQueryOptions) =>
+    invoke<QueryResultItem[]>("query_local_publications", { options }),
+  queryRelays: (request: RelayQueryRequest) =>
+    invoke<RelayQueryResponse>("query_relays", { request }),
+  fetchEventById: (eventId: string, relayId?: number | null) =>
+    invoke<FetchByIdResult>("fetch_event_by_id", {
+      eventId,
+      relayId: relayId ?? null,
+    }),
 };
 
 export function shortHex(hex: string, head = 8, tail = 6): string {

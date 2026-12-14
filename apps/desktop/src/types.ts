@@ -93,6 +93,101 @@ export interface PublishInput {
   content: string;
   pow_bits?: number;
   offline_only: boolean;
+  draft_id?: number;
+}
+
+export interface StarredKey {
+  signer: string;
+  publication: string;
+  starred_at: number;
+}
+
+export interface LocalDraft {
+  id: number | null;
+  profile_pubkey: string;
+  publication: string;
+  title?: string | null;
+  summary?: string | null;
+  topics: string[];
+  language?: string | null;
+  references: PublicationReference[];
+  content: string;
+  pow_bits: number;
+  updated_at: number;
+}
+
+export interface SaveDraftInput {
+  id: number | null;
+  publication: string;
+  title?: string;
+  summary?: string;
+  topics: string[];
+  language?: string;
+  references: PublicationReference[];
+  content: string;
+  pow_bits: number;
+}
+
+export type QueryViewMode = "current" | "raw";
+
+export interface HeaderCondition {
+  path: string;
+  op: "eq" | "contains";
+  value: string | number | boolean | null;
+}
+
+export interface ProtocolFilter {
+  kinds?: number[];
+  signers?: string[];
+  since?: number;
+  until?: number;
+  header?: HeaderCondition[];
+}
+
+export interface LocalQueryOptions {
+  filters: ProtocolFilter[];
+  view: QueryViewMode;
+  limit?: number;
+  starred_by_profile?: string;
+  search_text?: string;
+}
+
+export interface QueryResultItem {
+  current: Publication;
+  revision_count: number;
+  has_conflict: boolean;
+  conflicting_event_ids: string[];
+  is_raw_view: boolean;
+}
+
+export interface RelayQueryRequest {
+  filters: ProtocolFilter[];
+  limit: number;
+  view: QueryViewMode;
+  relay_id?: number | null;
+  cursors?: Record<number, string>;
+}
+
+export interface RelayQueryReport {
+  relay_id: number;
+  relay_name: string;
+  fetched: number;
+  newly_cached: number;
+  has_more: boolean;
+  ok: boolean;
+  error: string | null;
+}
+
+export interface RelayQueryResponse {
+  items: QueryResultItem[];
+  next_cursors: Record<number, string>;
+  reports: RelayQueryReport[];
+}
+
+export interface FetchByIdResult {
+  publication: Publication;
+  source_relay: string;
+  from_cache: boolean;
 }
 
 export interface RelayDeliveryReport {
