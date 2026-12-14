@@ -2,6 +2,7 @@ import React from "react";
 import { AlertTriangle, Star } from "lucide-react";
 import { formatUnixTime, shortHex } from "../api";
 import type { AuthorProfile, QueryResultItem } from "../types";
+import { Identicon } from "./Identicon";
 
 interface FeedListItemProps {
   item: QueryResultItem;
@@ -25,6 +26,7 @@ export const FeedListItem: React.FC<FeedListItemProps> = ({
   const p = item.current;
   const authorKey = p.logical_author || p.signer;
   const profile = authorProfiles[authorKey];
+
   return (
     <div
       className={`pub-card ${isSelected ? "is-selected" : ""} ${
@@ -40,13 +42,20 @@ export const FeedListItem: React.FC<FeedListItemProps> = ({
         }
       }}
     >
-      <div className="pub-card-top">
-        <span className="pub-card-title">{p.title || p.publication}</span>
+      <div className="pub-card-author-row">
+        <div className="pub-card-author-left">
+          <Identicon pubkey={authorKey} size={18} />
+          {profile?.display_name && (
+            <span className="author-display-name">{profile.display_name}</span>
+          )}
+          {profile?.name && <span className="pub-card-handle">@{profile.name}</span>}
+          <code className="pub-card-key" title={authorKey}>
+            {shortHex(authorKey, 5, 4)}
+          </code>
+        </div>
+
         <div className="pub-card-top-right">
-          <span className="rev-badge">
-            r{p.revision}
-            {item.is_raw_view ? " raw" : ""}
-          </span>
+          <span className="pub-card-date">{formatUnixTime(p.created_at)}</span>
           <button
             type="button"
             className={`card-star-btn ${isStarred ? "is-starred" : ""}`}
@@ -57,53 +66,51 @@ export const FeedListItem: React.FC<FeedListItemProps> = ({
               onToggleStar();
             }}
           >
-            <Star size={15} fill={isStarred ? "currentColor" : "none"} />
+            <Star size={14} fill={isStarred ? "currentColor" : "none"} />
           </button>
         </div>
       </div>
+
+      <div className="pub-card-title">{p.title || p.publication}</div>
 
       {p.summary ? (
         <p className="pub-card-excerpt">{p.summary}</p>
       ) : p.content ? (
         <p className="pub-card-excerpt">
-          {p.content.slice(0, 120).replace(/\s+/g, " ")}
+          {p.content.slice(0, 140).replace(/\s+/g, " ")}
         </p>
       ) : (
-        <p className="pub-card-excerpt muted">Withdrawn revision</p>
+        <p className="pub-card-excerpt muted">Withdrawn revision (content: null)</p>
       )}
 
-      <div className="pub-card-meta">
-        {profile?.display_name && (
-          <strong className="author-display-name">{profile.display_name}</strong>
-        )}
-        {profile?.name && <span className="muted-sm">@{profile.name}</span>}
-        <code title={authorKey}>{shortHex(authorKey, 6, 4)}</code>
+      <div className="pub-card-proto-row">
+        <span className="rev-badge">
+          r{p.revision}
+          {item.is_raw_view ? " raw" : ""}
+        </span>
+        <code className="pub-slug-code" title={p.publication}>
+          {p.publication}
+        </code>
         {p.delegation_id && (
           <span className="status-pill is-ok" title={`Delegated via ${p.delegation_id}`}>
             delegated
           </span>
         )}
-        <span>{formatUnixTime(p.created_at)}</span>
         {p.status === "withdrawn" && (
           <span className="status-pill is-warn">withdrawn</span>
         )}
         {isQueued && <span className="status-pill is-warn">queued</span>}
         {item.has_conflict && (
           <span className="conflict-tag" title="Revision conflict">
-            <AlertTriangle size={12} /> conflict
+            <AlertTriangle size={11} /> conflict
           </span>
         )}
+        {p.topics.slice(0, 3).map((t) => (
+          <span key={t} className="topic-chip">
+            #{t}
+          </span>
+        ))}
       </div>
-
-      {p.topics.length > 0 && (
-        <div className="topic-row compact">
-          {p.topics.slice(0, 4).map((t) => (
-            <span key={t} className="topic-chip">
-              #{t}
-            </span>
-          ))}
-        </div>
-      )}
     </div>
   );
 };

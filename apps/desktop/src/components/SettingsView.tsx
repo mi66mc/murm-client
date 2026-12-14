@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Moon, Save, Shield, Sun, Monitor } from "lucide-react";
+import { Monitor, Moon, Save, Shield, Sun } from "lucide-react";
 import type { ClientSettings } from "../types";
 
 export type ThemeMode = "system" | "light" | "dark";
@@ -38,19 +38,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     <div className="single-pane">
       <div className="pane-header">
         <div>
-          <h2>Privacy, Network &amp; PoW Settings</h2>
+          <h2>Settings</h2>
           <p className="muted-sm">
-            MIP-09 fail-closed Tor routing, Proof-of-Work budgets, and appearance
+            MIP-09 fail-closed Tor routing, Proof-of-Work budgets, and visual theme
           </p>
         </div>
       </div>
 
       <form className="card form-card" onSubmit={handleSubmit}>
         <h3>
-          <Shield size={17} /> Network Anonymization (MIP-09)
+          <Shield size={16} /> Network &amp; Anonymization (MIP-09)
         </h3>
 
-        <label className="toggle-row">
+        <label className="settings-row">
           <div>
             <strong>Tor Fail-Closed Mode (All Traffic)</strong>
             <p className="muted-sm">
@@ -61,6 +61,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <input
             type="checkbox"
+            className="switch-input"
             checked={draft.tor_fail_closed}
             onChange={(e) =>
               setDraft({ ...draft, tor_fail_closed: e.target.checked })
@@ -132,37 +133,44 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="form-actions">
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            <Save size={15} />
+          <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+            <Save size={14} />
             <span>{saving ? "Saving…" : "Save Settings"}</span>
           </button>
         </div>
       </form>
 
       <div className="card">
-        <h3>Appearance</h3>
-        <div className="segmented-control">
-          <button
-            type="button"
-            className={theme === "system" ? "is-active" : ""}
-            onClick={() => onThemeChange("system")}
-          >
-            <Monitor size={15} /> System
-          </button>
-          <button
-            type="button"
-            className={theme === "light" ? "is-active" : ""}
-            onClick={() => onThemeChange("light")}
-          >
-            <Sun size={15} /> Light
-          </button>
-          <button
-            type="button"
-            className={theme === "dark" ? "is-active" : ""}
-            onClick={() => onThemeChange("dark")}
-          >
-            <Moon size={15} /> Dark
-          </button>
+        <div className="settings-row" style={{ cursor: "default" }}>
+          <div>
+            <h3>Appearance</h3>
+            <p className="muted-sm">
+              Editorial light paper or deep graphite dark mode.
+            </p>
+          </div>
+          <div className="segmented-control">
+            <button
+              type="button"
+              className={theme === "system" ? "is-active" : ""}
+              onClick={() => onThemeChange("system")}
+            >
+              <Monitor size={14} /> System
+            </button>
+            <button
+              type="button"
+              className={theme === "light" ? "is-active" : ""}
+              onClick={() => onThemeChange("light")}
+            >
+              <Sun size={14} /> Light
+            </button>
+            <button
+              type="button"
+              className={theme === "dark" ? "is-active" : ""}
+              onClick={() => onThemeChange("dark")}
+            >
+              <Moon size={14} /> Dark
+            </button>
+          </div>
         </div>
       </div>
     </div>

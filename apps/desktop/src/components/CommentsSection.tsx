@@ -3,6 +3,7 @@ import { CornerDownRight, MessageSquare, RefreshCw, Send, Trash2, X } from "luci
 import { api, formatUnixTime, shortHex } from "../api";
 import { SafeMarkdown } from "../markdown";
 import type { AuthorProfile, Comment } from "../types";
+import { Identicon } from "./Identicon";
 
 interface CommentsSectionProps {
   rootEventId: string;
@@ -176,6 +177,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
               >
                 <div className="comment-meta">
                   <div className="comment-author">
+                    <Identicon pubkey={c.logical_author} size={20} />
                     {prof?.display_name && <strong>{prof.display_name}</strong>}
                     {prof?.name && <span className="muted-sm">@{prof.name}</span>}
                     <code title={c.logical_author}>

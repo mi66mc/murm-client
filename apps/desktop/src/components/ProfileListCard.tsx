@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Edit2, Lock, Trash2, Users } from "lucide-react";
 import { api, shortHex } from "../api";
 import type { ProfileStatus } from "../types";
+import { Identicon } from "./Identicon";
 
 interface ProfileListCardProps {
   profiles: ProfileStatus[];
@@ -71,49 +72,52 @@ export const ProfileListCard: React.FC<ProfileListCardProps> = ({
             key={p.pubkey}
             className={`profile-row ${p.is_active ? "is-active" : ""}`}
           >
-            <div className="profile-row-main">
-              {renamingPubkey === p.pubkey ? (
-                <form className="inline-form compact" onSubmit={handleCommitRename}>
-                  <input
-                    type="text"
-                    value={renameDraft}
-                    onChange={(e) => setRenameDraft(e.target.value)}
-                    autoFocus
-                  />
-                  <button type="submit" className="btn btn-sm btn-primary">
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-ghost"
-                    onClick={() => setRenamingPubkey(null)}
-                  >
-                    Cancel
-                  </button>
-                </form>
-              ) : (
-                <div className="relay-title-row">
-                  <strong>{p.label}</strong>
-                  {p.is_active && <span className="status-pill is-ok">Active</span>}
-                  <span className="transport-badge">
-                    {p.encrypted ? (
-                      <>
-                        <Lock size={11} /> Encrypted
-                      </>
-                    ) : (
-                      "Plain"
-                    )}
-                  </span>
-                  {p.encrypted && (
-                    <span className={`status-pill ${p.unlocked ? "is-ok" : "is-warn"}`}>
-                      {p.unlocked ? "Unlocked" : "Locked"}
+            <div className="profile-row-left">
+              <Identicon pubkey={p.pubkey} size={28} />
+              <div className="profile-row-main">
+                {renamingPubkey === p.pubkey ? (
+                  <form className="inline-form compact" onSubmit={handleCommitRename}>
+                    <input
+                      type="text"
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      autoFocus
+                    />
+                    <button type="submit" className="btn btn-sm btn-primary">
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setRenamingPubkey(null)}
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <div className="relay-title-row">
+                    <strong>{p.label}</strong>
+                    {p.is_active && <span className="status-pill is-ok">Active</span>}
+                    <span className="transport-badge">
+                      {p.encrypted ? (
+                        <>
+                          <Lock size={11} /> Encrypted
+                        </>
+                      ) : (
+                        "Plain"
+                      )}
                     </span>
-                  )}
-                </div>
-              )}
-              <code className="relay-url" title={p.pubkey}>
-                Public Key: {shortHex(p.pubkey, 14, 10)}
-              </code>
+                    {p.encrypted && (
+                      <span className={`status-pill ${p.unlocked ? "is-ok" : "is-warn"}`}>
+                        {p.unlocked ? "Unlocked" : "Locked"}
+                      </span>
+                    )}
+                  </div>
+                )}
+                <code className="relay-url" title={p.pubkey}>
+                  Public Key: {shortHex(p.pubkey, 14, 10)}
+                </code>
+              </div>
             </div>
 
             <div className="relay-card-actions">

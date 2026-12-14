@@ -6,6 +6,7 @@ import "./styles/layout.css";
 import "./styles/feed.css";
 import "./styles/reader.css";
 import "./styles/forms.css";
+import "./styles/composer.css";
 import "./styles/social.css";
 import "./styles/responsive.css";
 

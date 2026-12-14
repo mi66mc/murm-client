@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import type { IdentityStatus } from "../types";
+import { Identicon } from "./Identicon";
 
 interface ActiveProfileCardProps {
   identity: IdentityStatus;
@@ -75,7 +76,12 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
     <div className="card">
       <div className="pane-header compact">
         <h3>
-          <KeyRound size={17} /> Active Signing Profile
+          {identity.pubkey ? (
+            <Identicon pubkey={identity.pubkey} size={26} />
+          ) : (
+            <KeyRound size={17} />
+          )}{" "}
+          Active Signing Profile
           {identity.label && <span className="mono-chip">{identity.label}</span>}
         </h3>
         <span

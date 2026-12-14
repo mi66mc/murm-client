@@ -1,5 +1,15 @@
-import React, { useState } from "react";
-import { BookOpen, Edit3, Plus, Save, Send, Trash2, WifiOff, X } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  BookOpen,
+  Edit3,
+  Plus,
+  Save,
+  Send,
+  SlidersHorizontal,
+  Trash2,
+  WifiOff,
+  X,
+} from "lucide-react";
 import { SafeMarkdown } from "../markdown";
 import type {
   LocalDraft,
@@ -19,6 +29,8 @@ interface ComposerModalProps {
   onSaveDraft: (input: SaveDraftInput) => Promise<void>;
   onSubmit: (input: PublishInput) => Promise<void>;
 }
+
+type ComposerMode = "write" | "preview" | "protocol";
 
 function slugify(title: string): string {
   return title
@@ -41,6 +53,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
   onSubmit,
 }) => {
   const isRevision = Boolean(initial);
+  const nextRevision = (initial?.revision ?? 0) + 1;
   const [draftId, setDraftId] = useState<number | null>(initialDraft?.id ?? null);
   const [slug, setSlug] = useState(
     initialDraft?.publication ?? initial?.publication ?? ""
@@ -67,9 +80,14 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
   const [powBits, setPowBits] = useState<number>(
     initialDraft?.pow_bits ?? defaultPowBits
   );
-  const [previewMode, setPreviewMode] = useState(false);
+  const [mode, setMode] = useState<ComposerMode>("write");
   const [savingDraft, setSavingDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const wordCount = useMemo(() => {
+    const trimmed = content.trim();
+    return trimmed ? trimmed.split(/\s+/).length : 0;
+  }, [content]);
 
   const handleTitleChange = (val: string) => {
     setTitle(val);
@@ -151,7 +169,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
     }
     const cleanSlug = slug.trim();
     if (!cleanSlug) {
-      setError("Publication slug is required (e.g. my-first-article).");
+      setError("Publication slug (header.publication) is required.");
       return;
     }
     if (!content.trim()) {
@@ -160,7 +178,6 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
     }
 
     const { topics, cleanRefs } = parseTopicsAndRefs();
-
     try {
       await onSubmit({
         publication: cleanSlug,
@@ -186,201 +203,252 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
       aria-modal="true"
       aria-label="Compose publication"
     >
-      <div className="modal-sheet composer-sheet">
-        <div className="modal-header">
-          <div>
-            <h2>
+      <div className="composer-sheet">
+        <div className="composer-topbar">
+          <div className="composer-topbar-left">
+            <span className="composer-topbar-title">
               {isRevision
-                ? `Revise "${initial?.publication}" (next r${(initial?.revision ?? 0) + 1})`
+                ? `Revising ${initial?.publication}`
                 : initialDraft
-                  ? `Edit Draft — ${initialDraft.title || initialDraft.publication}`
+                  ? "Draft"
                   : "New Publication"}
-            </h2>
-            <p className="muted-sm">
-              MIP-04 CommonMark · Save unsigned draft locally or sign with Ed25519
-            </p>
+            </span>
+            <span className="rev-badge">kind: 1 · r{nextRevision}</span>
           </div>
-          <div className="modal-header-actions">
+
+          <div className="composer-mode-pills">
             <button
               type="button"
-              className={`btn btn-ghost ${previewMode ? "is-active" : ""}`}
-              onClick={() => setPreviewMode((v) => !v)}
+              className={mode === "write" ? "is-active" : ""}
+              onClick={() => setMode("write")}
             >
-              {previewMode ? <Edit3 size={16} /> : <BookOpen size={16} />}
-              <span>{previewMode ? "Edit" : "Preview"}</span>
+              <Edit3 size={13} /> Write
             </button>
             <button
               type="button"
-              className="btn btn-icon"
-              onClick={onClose}
-              aria-label="Close"
+              className={mode === "preview" ? "is-active" : ""}
+              onClick={() => setMode("preview")}
             >
-              <X size={20} />
+              <BookOpen size={13} /> Preview
+            </button>
+            <button
+              type="button"
+              className={`mobile-proto-tab ${mode === "protocol" ? "is-active" : ""}`}
+              onClick={() => setMode("protocol")}
+            >
+              <SlidersHorizontal size={13} /> Protocol
             </button>
           </div>
-        </div>
 
-        <div className="modal-body">
-          {error && <div className="banner banner-error">{error}</div>}
-
-          <div className="form-grid-2">
-            <label className="field">
-              <span>Title (header.title)</span>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => handleTitleChange(e.target.value)}
-                placeholder="Network blocking overview"
-              />
-            </label>
-            <label className="field">
-              <span>Stable Slug (header.publication)</span>
-              <input
-                type="text"
-                value={slug}
-                disabled={isRevision}
-                onChange={(e) => {
-                  setSlugTouched(true);
-                  setSlug(e.target.value);
-                }}
-                placeholder="network-blocking-overview"
-              />
-            </label>
-          </div>
-
-          <label className="field">
-            <span>Summary (header.summary, optional)</span>
-            <input
-              type="text"
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              placeholder="Short abstract shown in feed cards"
-            />
-          </label>
-
-          <div className="form-grid-3">
-            <label className="field">
-              <span>Topics (header.topics, comma-separated)</span>
-              <input
-                type="text"
-                value={topicsRaw}
-                onChange={(e) => setTopicsRaw(e.target.value)}
-                placeholder="privacy, tor, notes"
-              />
-            </label>
-            <label className="field">
-              <span>Language (header.language, BCP 47)</span>
-              <input
-                type="text"
-                value={language}
-                onChange={(e) => setLanguage(e.target.value)}
-                placeholder="pt-BR or en"
-              />
-            </label>
-            <label className="field">
-              <span>Event PoW Bits (header.pow, 0 = off)</span>
-              <input
-                type="number"
-                min={0}
-                max={24}
-                value={powBits}
-                onChange={(e) => setPowBits(Number(e.target.value) || 0)}
-              />
-            </label>
-          </div>
-
-          {previewMode ? (
-            <div className="composer-preview">
-              <SafeMarkdown source={content} references={references} />
-            </div>
-          ) : (
-            <label className="field">
-              <span>Content (CommonMark + GFM tables + [@id] citations)</span>
-              <textarea
-                className="md-editor-area"
-                rows={12}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="Write your article in CommonMark...&#10;&#10;Cite entries in header.references using [@ref1]."
-              />
-            </label>
-          )}
-
-          <div className="refs-editor">
-            <div className="refs-editor-head">
-              <strong>Structured References (header.references)</strong>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={addReference}
-              >
-                <Plus size={14} /> Add reference
-              </button>
-            </div>
-            {references.map((r, idx) => (
-              <div key={idx} className="ref-edit-row">
-                <input
-                  type="text"
-                  placeholder="id (e.g. rfc9505)"
-                  value={r.id}
-                  onChange={(e) => updateRef(idx, { id: e.target.value })}
-                />
-                <input
-                  type="text"
-                  placeholder="Title (required)"
-                  value={r.title}
-                  onChange={(e) => updateRef(idx, { title: e.target.value })}
-                />
-                <input
-                  type="text"
-                  placeholder="https://... (optional)"
-                  value={r.url ?? ""}
-                  onChange={(e) => updateRef(idx, { url: e.target.value })}
-                />
-                <button
-                  type="button"
-                  className="btn btn-icon btn-danger-ghost"
-                  onClick={() => removeRef(idx)}
-                  aria-label="Remove reference"
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="modal-footer composer-footer">
           <button
             type="button"
-            className="btn btn-ghost"
-            disabled={submitting || savingDraft}
-            onClick={handleSaveDraftClick}
-            title="Save locally without signing (appears in My Posts → Drafts)"
+            className="btn btn-icon"
+            onClick={onClose}
+            aria-label="Close"
           >
-            <Save size={16} />
-            <span>{savingDraft ? "Saving…" : "Save Draft"}</span>
+            <X size={18} />
           </button>
+        </div>
+
+        <div
+          className={`composer-workspace ${
+            mode === "protocol" ? "mobile-show-inspector" : "mobile-show-canvas"
+          }`}
+        >
+          <div className="composer-canvas">
+            <div className="composer-canvas-inner">
+              {error && <div className="banner banner-error">{error}</div>}
+
+              {mode === "preview" ? (
+                <div className="composer-preview-pane">
+                  <header className="article-header">
+                    <h1>{title || slug || "Untitled publication"}</h1>
+                    {summary && <p className="article-summary">{summary}</p>}
+                  </header>
+                  <SafeMarkdown source={content} references={references} />
+                </div>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    className="composer-title-input"
+                    value={title}
+                    onChange={(e) => handleTitleChange(e.target.value)}
+                    placeholder="Article title…"
+                    autoFocus
+                  />
+                  <input
+                    type="text"
+                    className="composer-summary-input"
+                    value={summary}
+                    onChange={(e) => setSummary(e.target.value)}
+                    placeholder="Optional subtitle or short abstract (header.summary)…"
+                  />
+                  <textarea
+                    className="composer-body-textarea"
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    placeholder="Write in CommonMark…&#10;&#10;Supports GFM tables, fenced code blocks, math ($...$), and [@id] citations linked to header.references."
+                  />
+                </>
+              )}
+            </div>
+          </div>
+
+          <aside className="composer-inspector" aria-label="MIP-04 Protocol Header">
+            <div className="inspector-section">
+              <div className="inspector-heading">
+                <span>MIP-04 Envelope</span>
+                <code>kind: 1</code>
+              </div>
+              <div className="inspector-kv">
+                <span>Target revision</span>
+                <code>r{nextRevision} · published</code>
+              </div>
+              <div className="inspector-kv">
+                <span>Signing key</span>
+                <code>{canSign ? "unlocked" : "locked (draft only)"}</code>
+              </div>
+            </div>
+
+            <div className="inspector-section">
+              <div className="inspector-heading">
+                <span>Header Fields</span>
+              </div>
+              <label className="field">
+                <span>header.publication (stable slug)</span>
+                <input
+                  type="text"
+                  value={slug}
+                  disabled={isRevision}
+                  onChange={(e) => {
+                    setSlugTouched(true);
+                    setSlug(e.target.value);
+                  }}
+                  placeholder="network-blocking-overview"
+                />
+              </label>
+              <label className="field">
+                <span>header.topics (comma-separated)</span>
+                <input
+                  type="text"
+                  value={topicsRaw}
+                  onChange={(e) => setTopicsRaw(e.target.value)}
+                  placeholder="privacy, tor, notes"
+                />
+              </label>
+              <div className="form-grid-2">
+                <label className="field">
+                  <span>header.language</span>
+                  <input
+                    type="text"
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    placeholder="pt-BR / en"
+                  />
+                </label>
+                <label className="field">
+                  <span>header.pow (bits)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={24}
+                    value={powBits}
+                    onChange={(e) => setPowBits(Number(e.target.value) || 0)}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="inspector-section">
+              <div className="inspector-heading">
+                <span>header.references ({references.length})</span>
+                <button
+                  type="button"
+                  className="btn-inline"
+                  onClick={addReference}
+                >
+                  <Plus size={12} /> Add
+                </button>
+              </div>
+              {references.length === 0 ? (
+                <p className="muted-sm">
+                  Add bibliographic entries to cite inline with <code>[@id]</code>.
+                </p>
+              ) : (
+                references.map((r, idx) => (
+                  <div key={idx} className="inspector-ref-card">
+                    <div className="inspector-ref-top">
+                      <input
+                        type="text"
+                        placeholder="id (e.g. rfc9505)"
+                        value={r.id}
+                        onChange={(e) => updateRef(idx, { id: e.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-icon btn-danger-ghost"
+                        onClick={() => removeRef(idx)}
+                        aria-label="Remove reference"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Reference title (required)"
+                      value={r.title}
+                      onChange={(e) => updateRef(idx, { title: e.target.value })}
+                    />
+                    <input
+                      type="text"
+                      placeholder="https://… (optional)"
+                      value={r.url ?? ""}
+                      onChange={(e) => updateRef(idx, { url: e.target.value })}
+                    />
+                  </div>
+                ))
+              )}
+            </div>
+          </aside>
+        </div>
+
+        <div className="composer-footer">
+          <div className="composer-footer-left">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              disabled={submitting || savingDraft}
+              onClick={handleSaveDraftClick}
+              title="Save locally without signing (appears in My Posts → Drafts)"
+            >
+              <Save size={14} />
+              <span>{savingDraft ? "Saving…" : "Save Draft"}</span>
+            </button>
+            <span className="word-counter">
+              {wordCount} {wordCount === 1 ? "word" : "words"} · {content.length} chars
+            </span>
+          </div>
 
           <div className="composer-footer-right">
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary btn-sm"
               disabled={submitting || savingDraft || !canSign}
               onClick={() => submitForm(true)}
               title="Sign with Ed25519 and queue in local offline outbox"
             >
-              <WifiOff size={16} />
+              <WifiOff size={14} />
               <span>Save Offline</span>
             </button>
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               disabled={submitting || savingDraft || !canSign}
               onClick={() => submitForm(false)}
             >
-              <Send size={16} />
-              <span>{submitting ? "Signing & Publishing…" : "Sign & Publish"}</span>
+              <Send size={14} />
+              <span>{submitting ? "Signing…" : "Sign & Publish"}</span>
             </button>
           </div>
         </div>

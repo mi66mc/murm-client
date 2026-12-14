@@ -16,6 +16,7 @@ import { api, formatUnixTime, isSafeHttpUrl, shortHex } from "../api";
 import { SafeMarkdown } from "../markdown";
 import type { AuthorProfile, Publication, QueryResultItem } from "../types";
 import { CommentsSection } from "./CommentsSection";
+import { Identicon } from "./Identicon";
 
 interface ArticleReaderProps {
   item: QueryResultItem;
@@ -215,37 +216,59 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
             <h1>{activePub.title || activePub.publication}</h1>
             {activePub.summary && <p className="article-summary">{activePub.summary}</p>}
 
-            <div className="article-meta">
-              <span title={authorKey}>
-                {authorProfile?.display_name && (
-                  <>
-                    <strong>{authorProfile.display_name}</strong>{" "}
-                  </>
-                )}
-                {authorProfile?.name && (
-                  <span className="muted-sm">@{authorProfile.name} </span>
-                )}
-                <code>{shortHex(authorKey, 10, 6)}</code>
-                {activePub.delegation_id && (
-                  <span
-                    className="status-pill is-ok"
-                    title={`Signed by delegated device ${activePub.signer}`}
-                  >
-                    delegated
-                  </span>
-                )}
-                {isOwner && <em className="you-tag">you</em>}
+            <div className="article-byline">
+              <div className="article-author-block">
+                <Identicon pubkey={authorKey} size={34} />
+                <div className="article-author-lines">
+                  <div className="article-author-name">
+                    <span>
+                      {authorProfile?.display_name ||
+                        (authorProfile?.name ? `@${authorProfile.name}` : shortHex(authorKey, 10, 6))}
+                    </span>
+                    {authorProfile?.display_name && authorProfile?.name && (
+                      <span className="muted-sm">@{authorProfile.name}</span>
+                    )}
+                    {isOwner && <em className="you-tag">you</em>}
+                    {activePub.delegation_id && (
+                      <span
+                        className="status-pill is-ok"
+                        title={`Signed by delegated device ${activePub.signer}`}
+                      >
+                        delegated
+                      </span>
+                    )}
+                  </div>
+                  <code className="article-author-key" title={authorKey}>
+                    {shortHex(authorKey, 12, 8)}
+                  </code>
+                </div>
+              </div>
+              <span className="muted-sm">{formatUnixTime(activePub.created_at)}</span>
+            </div>
+
+            <div className="protocol-meta-bar">
+              <span className="protocol-meta-item">
+                <strong>slug</strong>
+                <code>{activePub.publication}</code>
               </span>
-              <span>Declared: {formatUnixTime(activePub.created_at)}</span>
-              {activePub.language && <span>Lang: {activePub.language}</span>}
+              <span className="protocol-meta-item">
+                <strong>rev</strong>
+                <code>r{activePub.revision}</code>
+              </span>
+              {activePub.language && (
+                <span className="protocol-meta-item">
+                  <strong>lang</strong>
+                  <code>{activePub.language}</code>
+                </span>
+              )}
               <button
                 type="button"
                 className="btn-inline mono-inline"
                 onClick={handleCopyEventId}
-                title={activePub.event_id}
+                title={`Copy full MIP-02 event ID: ${activePub.event_id}`}
               >
-                {copiedId ? <Check size={13} /> : <Copy size={13} />}
-                ID {shortHex(activePub.event_id, 8, 6)}
+                {copiedId ? <Check size={12} /> : <Copy size={12} />}
+                event {shortHex(activePub.event_id, 8, 6)}
               </button>
             </div>
 

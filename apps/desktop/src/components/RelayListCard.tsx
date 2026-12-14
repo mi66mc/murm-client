@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Compass, Plus, Send, Shield, AlertTriangle } from "lucide-react";
+import { AlertTriangle, Compass, Plus, Send, Shield } from "lucide-react";
 import { api, formatUnixTime, shortHex } from "../api";
 import type {
   RelayAnnouncement,
@@ -10,17 +10,23 @@ import type {
 } from "../types";
 
 interface RelayListCardProps {
+  mode: "discover" | "relay-list";
   relays: RelayConfig[];
   discovered: RelayAnnouncement[];
   canSign: boolean;
+  discovering: boolean;
+  onDiscover: () => Promise<void>;
   onAddDiscovered: (name: string, url: string, type: "https" | "onion") => Promise<void>;
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
 export const RelayListCard: React.FC<RelayListCardProps> = ({
+  mode,
   relays,
   discovered,
   canSign,
+  discovering,
+  onDiscover,
   onAddDiscovered,
   onNotify,
 }) => {
@@ -51,7 +57,7 @@ export const RelayListCard: React.FC<RelayListCardProps> = ({
 
   const handlePublishRelayList = async () => {
     if (!canSign) {
-      onNotify("Unlock a signing profile in Identity first.", true);
+      onNotify("Unlock a signing profile in Identities first.", true);
       return;
     }
     setPublishing(true);
@@ -78,22 +84,40 @@ export const RelayListCard: React.FC<RelayListCardProps> = ({
     }
   };
 
-  return (
-    <>
-      {discovered.length > 0 && (
-        <div className="card">
-          <div className="pane-header compact">
-            <div>
-              <h3>
-                <Compass size={16} /> Verified Discovered Relays (MIP-06{" "}
-                <code>GET /relays</code> · <code>kind: 4</code>)
-              </h3>
-              <p className="muted-sm">
-                Cryptographically signed, non-expired public relay announcements.
-              </p>
-            </div>
+  if (mode === "discover") {
+    return (
+      <div className="card">
+        <div className="pane-header compact">
+          <div>
+            <h3>
+              <Compass size={16} /> Verified Relay Announcements (MIP-06{" "}
+              <code>GET /relays</code> · <code>kind: 4</code>)
+            </h3>
+            <p className="muted-sm">
+              Cryptographically signed, non-expired public relay announcements.
+            </p>
           </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={discovering || relays.length === 0}
+            onClick={onDiscover}
+          >
+            <Compass size={13} className={discovering ? "spin" : ""} />
+            <span>{discovering ? "Discovering…" : "Refresh /relays"}</span>
+          </button>
+        </div>
 
+        {discovered.length === 0 ? (
+          <div className="empty-state">
+            <Compass size={28} />
+            <h3>No discovered relays yet</h3>
+            <p>
+              Query <code>GET /relays</code> on any enabled relay to fetch and verify
+              signed <code>kind: 4</code> announcements.
+            </p>
+          </div>
+        ) : (
           <div className="stack-list">
             {discovered.map((ann) => (
               <div key={ann.event_id} className="delegation-item">
@@ -141,85 +165,87 @@ export const RelayListCard: React.FC<RelayListCardProps> = ({
               </div>
             ))}
           </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="card form-card">
+      <div className="pane-header compact">
+        <div>
+          <h3>
+            Public Outbox / Inbox Relay List (MIP-06 <code>kind: 5</code>)
+          </h3>
+          <p className="muted-sm">
+            Publish which public relays readers should check for your posts and comments.
+          </p>
+        </div>
+        {currentList && (
+          <span className="status-pill is-ok">
+            r{currentList.revision} · {currentList.relays.length} relay(s)
+          </span>
+        )}
+      </div>
+
+      {hiddenStealthCount > 0 && (
+        <div className="banner banner-warn">
+          <AlertTriangle size={16} />
+          <span>
+            <strong>{hiddenStealthCount} stealth-https bridge(s) excluded:</strong> MIP-06
+            forbids publishing private bridge capability URLs in public{" "}
+            <code>kind: 5</code> lists.
+          </span>
         </div>
       )}
 
-      <div className="card form-card">
-        <div className="pane-header compact">
-          <div>
-            <h3>
-              Public Outbox / Inbox Relay List (MIP-06 <code>kind: 5</code>)
-            </h3>
-            <p className="muted-sm">
-              Publish which public relays readers should check for your posts and comments.
-            </p>
-          </div>
-          {currentList && (
-            <span className="status-pill is-ok">
-              r{currentList.revision} · {currentList.relays.length} relay(s)
-            </span>
-          )}
-        </div>
-
-        {hiddenStealthCount > 0 && (
-          <div className="banner banner-warn">
-            <AlertTriangle size={16} />
-            <span>
-              <strong>{hiddenStealthCount} stealth-https bridge(s) excluded:</strong>{" "}
-              MIP-06 forbids publishing private bridge capability URLs in public{" "}
-              <code>kind: 5</code> lists.
-            </span>
-          </div>
-        )}
-
-        {publicEligibleRelays.length === 0 ? (
-          <p className="muted-sm">
-            Enable at least one public <code>https</code> or <code>.onion</code> relay above
-            to publish your <code>kind: 5</code> relay list.
-          </p>
-        ) : (
-          <div className="stack-list">
-            {publicEligibleRelays.map((r) => (
-              <div key={r.id} className="delegation-item">
-                <div>
-                  <strong>{r.name}</strong>{" "}
-                  <span className={`transport-badge is-${r.transport}`}>
-                    {r.transport}
-                  </span>
-                  <div className="muted-sm">
-                    <code>{r.base_url}</code>
-                  </div>
+      {publicEligibleRelays.length === 0 ? (
+        <p className="muted-sm">
+          Enable at least one public <code>https</code> or <code>.onion</code> relay in
+          Configured to publish your <code>kind: 5</code> relay list.
+        </p>
+      ) : (
+        <div className="stack-list">
+          {publicEligibleRelays.map((r) => (
+            <div key={r.id} className="delegation-item">
+              <div>
+                <strong>{r.name}</strong>{" "}
+                <span className={`transport-badge is-${r.transport}`}>
+                  {r.transport}
+                </span>
+                <div className="muted-sm">
+                  <code>{r.base_url}</code>
                 </div>
-                <select
-                  value={roles[r.base_url] ?? "both"}
-                  onChange={(e) =>
-                    setRoles((prev) => ({
-                      ...prev,
-                      [r.base_url]: e.target.value as RelayRole,
-                    }))
-                  }
-                >
-                  <option value="both">read + write (both)</option>
-                  <option value="write">outbox (write)</option>
-                  <option value="read">inbox (read)</option>
-                </select>
               </div>
-            ))}
-          </div>
-        )}
-
-        <div className="form-actions">
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={publishing || !canSign || publicEligibleRelays.length === 0}
-            onClick={handlePublishRelayList}
-          >
-            <Send size={14} />{" "}
-            {publishing ? "Publishing…" : "Publish Public Relay List (kind: 5)"}
-          </button>
+              <select
+                value={roles[r.base_url] ?? "both"}
+                onChange={(e) =>
+                  setRoles((prev) => ({
+                    ...prev,
+                    [r.base_url]: e.target.value as RelayRole,
+                  }))
+                }
+              >
+                <option value="both">read + write (both)</option>
+                <option value="write">outbox (write)</option>
+                <option value="read">inbox (read)</option>
+              </select>
+            </div>
+          ))}
         </div>
+      )}
+
+      <div className="form-actions">
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          disabled={publishing || !canSign || publicEligibleRelays.length === 0}
+          onClick={handlePublishRelayList}
+        >
+          <Send size={14} />{" "}
+          {publishing ? "Publishing…" : "Publish Public Relay List (kind: 5)"}
+        </button>
       </div>
-    </>
+    </div>
   );
 };
