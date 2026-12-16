@@ -31,6 +31,7 @@
   padding: 11px 18px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-sidebar);
+  flex-shrink: 0;
 }
 
 .composer-topbar-left {
@@ -190,6 +191,10 @@
   gap: 14px;
 }
 
+.composer-inspector > * {
+  flex-shrink: 0;
+}
+
 .inspector-section {
   display: flex;
   flex-direction: column;
@@ -274,6 +279,7 @@
   border-top: 1px solid var(--border);
   background: var(--bg-sidebar);
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .composer-footer-left,

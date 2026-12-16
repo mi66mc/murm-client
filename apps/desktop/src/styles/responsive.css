@@ -1,10 +1,20 @@
-@media (max-width: 1080px) {
+@media (max-width: 1120px) {
+  .topnav {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .topnav-tab {
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+
   .topnav-icon-label {
     display: none;
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 720px) {
   .topnav {
     height: 50px;
     padding: 0 12px;

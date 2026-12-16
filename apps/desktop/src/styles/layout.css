@@ -316,6 +316,10 @@
   gap: 18px;
 }
 
+.single-pane > * {
+  flex-shrink: 0;
+}
+
 .single-pane > .pane-header {
   padding: 0 0 2px;
 }
@@ -325,6 +329,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  min-height: 40px;
+  flex-shrink: 0;
   border-bottom: 1px solid var(--border);
   margin-top: -4px;
   overflow-x: auto;
