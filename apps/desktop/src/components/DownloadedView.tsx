@@ -40,13 +40,13 @@ const KIND_LABELS: Record<number, string> = {
   7: "revocation",
 };
 
-const KIND_FILTER_CHIPS: Array<{ label: string; kinds: number[] }> = [
-  { label: "All", kinds: [] },
-  { label: "Publications (1)", kinds: [1] },
-  { label: "Comments (2)", kinds: [2] },
-  { label: "Profiles (0)", kinds: [0] },
-  { label: "Relays (4/5)", kinds: [4, 5] },
-  { label: "Delegations (6/7)", kinds: [6, 7] },
+const KIND_FILTER_CHIPS: Array<{ label: string; kinds: number[]; hint: string }> = [
+  { label: "All", kinds: [], hint: "All cached event kinds" },
+  { label: "Publications", kinds: [1], hint: "MIP-04 kind: 1" },
+  { label: "Comments", kinds: [2], hint: "MIP-11 kind: 2" },
+  { label: "Profiles", kinds: [0], hint: "MIP-11 kind: 0" },
+  { label: "Relays", kinds: [4, 5], hint: "MIP-06 kinds: 4, 5" },
+  { label: "Delegations", kinds: [6, 7], hint: "MIP-10 kinds: 6, 7" },
 ];
 
 function parseDateInputToUnix(raw: string, endOfDay: boolean): number | null {
@@ -278,14 +278,30 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
                 const active =
                   chip.kinds.length === selectedKinds.length &&
                   chip.kinds.every((k, i) => selectedKinds[i] === k);
+                const count = stats
+                  ? chip.kinds.length === 0
+                    ? stats.total_events
+                    : stats.by_kind
+                        .filter((entry) => chip.kinds.includes(entry.kind))
+                        .reduce((sum, entry) => sum + entry.count, 0)
+                  : 0;
                 return (
                   <button
                     key={chip.label}
                     type="button"
+                    title={chip.hint}
                     className={`btn btn-sm ${active ? "btn-primary" : "btn-secondary"}`}
                     onClick={() => setSelectedKinds(chip.kinds)}
                   >
-                    {chip.label}
+                    <span>{chip.label}</span>
+                    {stats && (
+                      <span
+                        className="chip-count"
+                        style={{ opacity: active ? 0.85 : 0.7, fontFamily: "var(--font-mono)", fontSize: 11 }}
+                      >
+                        {count}
+                      </span>
+                    )}
                   </button>
                 );
               })}
