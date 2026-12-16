@@ -168,16 +168,16 @@
 .pub-card-title {
   font-family: var(--font-serif);
   font-weight: 700;
-  font-size: 20px;
-  line-height: 1.26;
+  font-size: 22px;
+  line-height: 1.25;
   letter-spacing: -0.015em;
   color: var(--text);
 }
 
 .pub-card-excerpt {
   margin: 0;
-  font-size: 14px;
-  line-height: 1.56;
+  font-size: 15px;
+  line-height: 1.58;
   color: var(--text-secondary);
   display: -webkit-box;
   -webkit-line-clamp: 3;

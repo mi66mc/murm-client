@@ -61,11 +61,12 @@
   overscroll-behavior: contain;
   will-change: scroll-position;
   transform: translateZ(0);
-  padding: 38px 36px 84px;
+  padding: 36px 48px 96px;
 }
 
 .reader-content {
-  max-width: 68ch;
+  width: 100%;
+  max-width: 1020px;
   margin: 0 auto;
 }
 
@@ -243,7 +244,7 @@
 
 /* Safe Markdown editorial typography */
 .md-body {
-  font-size: 16.5px;
+  font-size: 17.5px;
   line-height: 1.78;
   color: var(--text);
 }

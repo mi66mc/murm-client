@@ -12,19 +12,26 @@ pub fn get_identity_status(state: State<'_, AppState>) -> Result<IdentityStatus,
 }
 
 #[tauri::command]
-pub fn generate_identity(
+pub async fn generate_identity(
     state: State<'_, AppState>,
     label: String,
     passphrase: Option<String>,
 ) -> Result<IdentityStatus, String> {
-    let key = IdentityKey::generate();
+    let data_dir = state.data_dir.clone();
     let clean_label = if label.trim().is_empty() {
         "default".to_string()
     } else {
         label.trim().to_string()
     };
-    let ks = save_profile(&state.data_dir, &key, clean_label, passphrase.as_deref())
-        .map_err(|e| e.to_string())?;
+
+    let (key, ks) = tokio::task::spawn_blocking(move || {
+        let key = IdentityKey::generate();
+        let ks = save_profile(&data_dir, &key, clean_label, passphrase.as_deref())
+            .map_err(|e| e.to_string())?;
+        Ok::<_, String>((key, ks))
+    })
+    .await
+    .map_err(|e| format!("keygen worker failed: {e}"))??;
 
     state
         .unlocked_keys
@@ -37,20 +44,27 @@ pub fn generate_identity(
 }
 
 #[tauri::command]
-pub fn import_identity(
+pub async fn import_identity(
     state: State<'_, AppState>,
     seed_hex: String,
     label: String,
     passphrase: Option<String>,
 ) -> Result<IdentityStatus, String> {
-    let key = IdentityKey::from_seed_hex(&seed_hex).map_err(|e| e.to_string())?;
+    let data_dir = state.data_dir.clone();
     let clean_label = if label.trim().is_empty() {
         "imported".to_string()
     } else {
         label.trim().to_string()
     };
-    let ks = save_profile(&state.data_dir, &key, clean_label, passphrase.as_deref())
-        .map_err(|e| e.to_string())?;
+
+    let (key, ks) = tokio::task::spawn_blocking(move || {
+        let key = IdentityKey::from_seed_hex(&seed_hex).map_err(|e| e.to_string())?;
+        let ks = save_profile(&data_dir, &key, clean_label, passphrase.as_deref())
+            .map_err(|e| e.to_string())?;
+        Ok::<_, String>((key, ks))
+    })
+    .await
+    .map_err(|e| format!("import worker failed: {e}"))??;
 
     state
         .unlocked_keys
@@ -85,7 +99,7 @@ pub fn switch_profile(state: State<'_, AppState>, pubkey: String) -> Result<Iden
 }
 
 #[tauri::command]
-pub fn unlock_identity(
+pub async fn unlock_identity(
     state: State<'_, AppState>,
     pubkey: Option<String>,
     passphrase: String,
@@ -96,8 +110,14 @@ pub fn unlock_identity(
             .current_active_pubkey()?
             .ok_or_else(|| "no active profile to unlock".to_string())?,
     };
-    let (key, _) = load_profile(&state.data_dir, &target, Some(passphrase.as_str()))
-        .map_err(|e| e.to_string())?;
+    let data_dir = state.data_dir.clone();
+    let target_clone = target.clone();
+    let (key, _) = tokio::task::spawn_blocking(move || {
+        load_profile(&data_dir, &target_clone, Some(passphrase.as_str())).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("unlock worker failed: {e}"))??;
+
     state
         .unlocked_keys
         .lock()

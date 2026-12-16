@@ -12,8 +12,8 @@
 
 .composer-sheet {
   width: 100%;
-  max-width: 1140px;
-  height: min(88dvh, 840px);
+  max-width: 1280px;
+  height: min(90dvh, 880px);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -107,7 +107,7 @@
 
 .composer-canvas-inner {
   width: 100%;
-  max-width: 68ch;
+  max-width: 920px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;

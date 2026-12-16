@@ -36,14 +36,20 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
   );
   const [newLabel, setNewLabel] = useState("");
   const [newPassphrase, setNewPassphrase] = useState("");
+  const [creating, setCreating] = useState(false);
   const [importLabel, setImportLabel] = useState("");
   const [importSeed, setImportSeed] = useState("");
   const [importPassphrase, setImportPassphrase] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [bundleReport, setBundleReport] = useState<BundleImportSummary | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const newLabelInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+    setCreating(true);
     try {
       const fallbackLabel = `profile-${identity.profiles.length + 1}`;
       await api.generateIdentity(
@@ -56,13 +62,22 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
       setSubTab("active");
       onNotify("Created and activated new Ed25519 profile.");
     } catch (err) {
-      onNotify(String(err), true);
+      const msg = String(err);
+      setFormError(msg);
+      onNotify(msg, true);
+    } finally {
+      setCreating(false);
     }
   };
 
   const handleImport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!importSeed.trim()) return;
+    if (!importSeed.trim()) {
+      setFormError("Paste a 64-character hex private seed to import.");
+      return;
+    }
+    setFormError(null);
+    setImporting(true);
     try {
       await api.importIdentity(
         importSeed.trim(),
@@ -76,7 +91,11 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
       setSubTab("active");
       onNotify("Imported and activated Ed25519 profile.");
     } catch (err) {
-      onNotify(String(err), true);
+      const msg = String(err);
+      setFormError(msg);
+      onNotify(msg, true);
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -124,6 +143,16 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
             (MIP-10) &amp; offline <code>.murm</code> bundles (MIP-06)
           </p>
         </div>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={() => {
+            setSubTab("profiles");
+            setTimeout(() => newLabelInputRef.current?.focus(), 40);
+          }}
+        >
+          <Plus size={14} /> New / Import Profile
+        </button>
       </div>
 
       <div className="subtabs-bar" role="tablist">
@@ -184,11 +213,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
 
       {subTab === "profiles" && (
         <>
-          <ProfileListCard
-            profiles={identity.profiles}
-            onRefresh={onRefresh}
-            onNotify={onNotify}
-          />
+          {formError && <div className="banner banner-error">{formError}</div>}
           <div className="form-grid-2">
             <form className="card form-card" onSubmit={handleGenerate}>
               <h3>
@@ -197,6 +222,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
               <label className="field">
                 <span>Profile Label</span>
                 <input
+                  ref={newLabelInputRef}
                   type="text"
                   value={newLabel}
                   onChange={(e) => setNewLabel(e.target.value)}
@@ -204,7 +230,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
                 />
               </label>
               <label className="field">
-                <span>Encryption Passphrase (recommended)</span>
+                <span>Encryption Passphrase (optional)</span>
                 <input
                   type="password"
                   value={newPassphrase}
@@ -212,8 +238,13 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
                   placeholder="Leave blank for unencrypted local dev profile"
                 />
               </label>
-              <button type="submit" className="btn btn-primary btn-sm">
-                <KeyRound size={14} /> Create &amp; Switch Profile
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={creating || importing}
+              >
+                <KeyRound size={14} />{" "}
+                {creating ? "Generating key…" : "Create & Switch Profile"}
               </button>
             </form>
 
@@ -248,11 +279,21 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
                   placeholder="Encrypt stored private key on disk"
                 />
               </label>
-              <button type="submit" className="btn btn-secondary btn-sm">
-                <Upload size={14} /> Import Profile
+              <button
+                type="submit"
+                className="btn btn-secondary btn-sm"
+                disabled={creating || importing}
+              >
+                <Upload size={14} /> {importing ? "Importing…" : "Import Profile"}
               </button>
             </form>
           </div>
+
+          <ProfileListCard
+            profiles={identity.profiles}
+            onRefresh={onRefresh}
+            onNotify={onNotify}
+          />
         </>
       )}
 
