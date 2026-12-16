@@ -387,3 +387,68 @@ export interface PublishRevocationInput {
   revoked_delegate?: string;
   offline_only: boolean;
 }
+
+// --- Local Downloaded Cache & Auto-Cleanup Schedule ---
+
+export type CacheDateField = "received" | "created";
+
+export interface CacheFilter {
+  kinds: number[];
+  date_field: CacheDateField;
+  before_ts?: number | null;
+  after_ts?: number | null;
+  signer?: string | null;
+  search_text?: string | null;
+  protect_own_and_starred: boolean;
+  limit?: number | null;
+}
+
+export interface CachedEventSummary {
+  event_id: string;
+  kind: number;
+  signer: string;
+  created_at: number;
+  received_at: number;
+  slug?: string;
+  revision?: number;
+  status?: string;
+  title?: string;
+  preview?: string;
+  size_bytes: number;
+  is_mine: boolean;
+  is_starred: boolean;
+  is_queued: boolean;
+}
+
+export interface CacheKindCount {
+  kind: number;
+  count: number;
+  total_bytes: number;
+}
+
+export interface CacheStats {
+  total_events: number;
+  total_bytes: number;
+  own_events: number;
+  starred_events: number;
+  outbox_events: number;
+  oldest_received_at: number | null;
+  newest_received_at: number | null;
+  by_kind: CacheKindCount[];
+}
+
+export interface AutoCleanupSchedule {
+  enabled: boolean;
+  retention_days: number;
+  date_field: CacheDateField;
+  protect_own_and_starred: boolean;
+  kinds: number[];
+  last_run_at: number | null;
+  last_deleted_count: number;
+}
+
+export interface CachePurgeReport {
+  deleted_count: number;
+  freed_bytes: number;
+  ran_at: number;
+}

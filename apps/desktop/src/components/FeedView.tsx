@@ -163,9 +163,29 @@ export const FeedView: React.FC<FeedViewProps> = ({
         ? "Your drafts, published works, withdrawals & offline queue"
         : "Local favorites for active profile (never sent to relays)";
 
+  if (selectedItem) {
+    return (
+      <section className="feed-reader-full" aria-label="Article reader">
+        <ArticleReader
+          item={selectedItem}
+          activePubkey={activePubkey}
+          authorProfiles={authorProfiles}
+          isStarred={starredSet.has(
+            starKey(selectedItem.current.signer, selectedItem.current.publication)
+          )}
+          onToggleStar={onToggleStar}
+          onBack={() => onSelect(null)}
+          onEdit={onEdit}
+          onWithdraw={onWithdraw}
+          onNotify={onNotify}
+        />
+      </section>
+    );
+  }
+
   return (
-    <div className={`feed-layout ${selectedItem ? "has-selection" : ""}`}>
-      <section className="feed-list-pane" aria-label={`${sectionTitle} list`}>
+    <div className="feed-stage">
+      <section className="feed-container" aria-label={`${sectionTitle} list`}>
         <div className="mobile-section-tabs">
           <button
             type="button"
@@ -428,33 +448,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
             </>
           )}
         </div>
-      </section>
-
-      <section className="feed-reader-pane" aria-label="Article reader">
-        {selectedItem ? (
-          <ArticleReader
-            item={selectedItem}
-            activePubkey={activePubkey}
-            authorProfiles={authorProfiles}
-            isStarred={starredSet.has(
-              starKey(selectedItem.current.signer, selectedItem.current.publication)
-            )}
-            onToggleStar={onToggleStar}
-            onBack={() => onSelect(null)}
-            onEdit={onEdit}
-            onWithdraw={onWithdraw}
-            onNotify={onNotify}
-          />
-        ) : (
-          <div className="reader-placeholder">
-            <FileText size={38} />
-            <h3>Select a publication to read</h3>
-            <p>
-              All articles are verified locally via MIP-01/MIP-02 Ed25519 signatures and
-              rendered without external network requests.
-            </p>
-          </div>
-        )}
       </section>
     </div>
   );

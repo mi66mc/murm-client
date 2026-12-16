@@ -3,6 +3,10 @@ mod state;
 
 use murm_core::default_data_dir;
 
+use commands::cache::{
+    delete_cached_event, get_cache_stats, get_cleanup_schedule, list_cached_events,
+    purge_cached_events, run_cleanup_schedule, save_cleanup_schedule,
+};
 use commands::discovery::{
     discover_relays, get_user_relay_list, list_delegations_state, list_discovered_relays,
     publish_delegation, publish_revocation, publish_user_relay_list,
@@ -81,6 +85,13 @@ pub fn run() {
             list_delegations_state,
             publish_delegation,
             publish_revocation,
+            get_cache_stats,
+            list_cached_events,
+            delete_cached_event,
+            purge_cached_events,
+            get_cleanup_schedule,
+            save_cleanup_schedule,
+            run_cleanup_schedule,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Murm desktop application");

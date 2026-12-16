@@ -7,7 +7,7 @@ import {
 } from "../components/filterUtils";
 import { type PostsSection, pubItemKey, starKey } from "../components/FeedView";
 import type { ThemeMode } from "../components/SettingsView";
-import type { NavTab } from "../components/Sidebar";
+import type { NavTab } from "../components/TopNav";
 import type {
   AuthorProfile,
   ClientSettings,
@@ -60,6 +60,7 @@ export function useMurmApp() {
   const [starredKeys, setStarredKeys] = useState<StarredKey[]>([]);
   const [drafts, setDrafts] = useState<LocalDraft[]>([]);
   const [outbox, setOutbox] = useState<OutboxItem[]>([]);
+  const [cachedCount, setCachedCount] = useState(0);
   const [authorProfiles, setAuthorProfiles] = useState<Record<string, AuthorProfile>>({});
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -133,7 +134,7 @@ export function useMurmApp() {
           ? [activeId.pubkey]
           : [];
 
-      const [feedRes, myRes, starredRes, starsList, draftList, queued, profilesMap] =
+      const [feedRes, myRes, starredRes, starsList, draftList, queued, profilesMap, cacheStats] =
         await Promise.all([
           api.queryLocalPublications({
             filters: feedFilters,
@@ -155,6 +156,7 @@ export function useMurmApp() {
           api.listDrafts(),
           api.listOutbox(),
           api.getAuthorProfilesMap(),
+          api.getCacheStats(),
         ]);
 
       setFeedItems(feedRes);
@@ -164,6 +166,7 @@ export function useMurmApp() {
       setDrafts(draftList);
       setOutbox(queued);
       setAuthorProfiles(profilesMap);
+      setCachedCount(cacheStats.total_events);
     },
     [appliedLocalFilters, appliedLocalView, appliedLocalLimit, showAllMyProfiles]
   );
@@ -186,12 +189,41 @@ export function useMurmApp() {
     }
   }, [loadCollections, notify]);
 
-  // Initial load once on mount (never re-triggered by setIdentity)
+  // Initial load once on mount (never re-triggered by setIdentity) + run auto-cleanup schedule
   useEffect(() => {
     if (didBootRef.current) return;
     didBootRef.current = true;
-    loadAll();
-  }, [loadAll]);
+    (async () => {
+      if (isTauriRuntime()) {
+        try {
+          const cleanup = await api.runCleanupSchedule(false);
+          if (cleanup.deleted_count > 0) {
+            notify(`Auto-cleanup removed ${cleanup.deleted_count} expired cached item(s).`);
+          }
+        } catch {
+          // ignore if DB not initialized yet
+        }
+      }
+      await loadAll();
+    })();
+  }, [loadAll, notify]);
+
+  // Periodic background auto-cleanup check every 30 minutes while app remains open
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    const interval = window.setInterval(async () => {
+      try {
+        const cleanup = await api.runCleanupSchedule(false);
+        if (cleanup.deleted_count > 0) {
+          await loadCollections();
+          notify(`Auto-cleanup removed ${cleanup.deleted_count} expired cached item(s).`);
+        }
+      } catch {
+        // silent background check
+      }
+    }, 30 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [loadCollections, notify]);
 
   // Reload collections only when local filter/view/scope controls change after initial boot
   const filterEffectReadyRef = useRef(false);
@@ -511,6 +543,7 @@ export function useMurmApp() {
     starredSet,
     drafts,
     outbox,
+    cachedCount,
     authorProfiles,
     searchQuery,
     setSearchQuery,

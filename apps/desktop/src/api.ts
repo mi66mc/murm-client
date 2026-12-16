@@ -1,7 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AuthorProfile,
+  AutoCleanupSchedule,
   BundleImportSummary,
+  CachedEventSummary,
+  CacheFilter,
+  CachePurgeReport,
+  CacheStats,
   ClientSettings,
   Comment,
   CurrentPublication,
@@ -184,7 +189,28 @@ export const api = {
     invoke<PublishResult>("publish_delegation", { input }),
   publishRevocation: (input: PublishRevocationInput) =>
     invoke<PublishResult>("publish_revocation", { input }),
+
+  // Local Downloaded Cache & Auto-Cleanup Schedule
+  getCacheStats: () => invoke<CacheStats>("get_cache_stats"),
+  listCachedEvents: (filter: CacheFilter) =>
+    invoke<CachedEventSummary[]>("list_cached_events", { filter }),
+  deleteCachedEvent: (eventId: string) =>
+    invoke<boolean>("delete_cached_event", { eventId }),
+  purgeCachedEvents: (filter: CacheFilter, vacuum = false) =>
+    invoke<CachePurgeReport>("purge_cached_events", { filter, vacuum }),
+  getCleanupSchedule: () =>
+    invoke<AutoCleanupSchedule>("get_cleanup_schedule"),
+  saveCleanupSchedule: (schedule: AutoCleanupSchedule) =>
+    invoke<AutoCleanupSchedule>("save_cleanup_schedule", { schedule }),
+  runCleanupSchedule: (force = false) =>
+    invoke<CachePurgeReport>("run_cleanup_schedule", { force }),
 };
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export function shortHex(hex: string, head = 8, tail = 6): string {
   if (hex.length <= head + tail + 3) return hex;

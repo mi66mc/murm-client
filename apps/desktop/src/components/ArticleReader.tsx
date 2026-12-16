@@ -95,10 +95,10 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
           {onBack && (
             <button
               type="button"
-              className="btn btn-ghost mobile-only"
+              className="btn btn-ghost btn-sm"
               onClick={onBack}
             >
-              <ArrowLeft size={18} /> Back
+              <ArrowLeft size={16} /> Back
             </button>
           )}
           <span className="mono-chip" title={activePub.publication}>

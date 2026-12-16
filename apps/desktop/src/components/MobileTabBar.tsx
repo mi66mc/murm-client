@@ -1,7 +1,7 @@
 import React from "react";
-import { FileText, KeyRound, PenSquare, Radio, Settings } from "lucide-react";
+import { BookOpen, HardDrive, KeyRound, PenLine, Radio } from "lucide-react";
 import type { PostsSection } from "./FeedView";
-import type { NavTab } from "./Sidebar";
+import type { NavTab } from "./TopNav";
 
 interface MobileTabBarProps {
   tab: NavTab;
@@ -27,11 +27,19 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
         className={isPostsTab ? "is-active" : ""}
         onClick={() => onNavigateSection(lastPostsSection)}
       >
-        <FileText size={20} />
-        <span>Posts</span>
+        <BookOpen size={19} />
+        <span>Feed</span>
+      </button>
+      <button
+        type="button"
+        className={tab === "downloaded" ? "is-active" : ""}
+        onClick={() => onSelectTab("downloaded")}
+      >
+        <HardDrive size={19} />
+        <span>Cache</span>
       </button>
       <button type="button" onClick={onNewPublication}>
-        <PenSquare size={20} />
+        <PenLine size={19} />
         <span>Write</span>
       </button>
       <button
@@ -39,24 +47,16 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
         className={tab === "relays" ? "is-active" : ""}
         onClick={() => onSelectTab("relays")}
       >
-        <Radio size={20} />
+        <Radio size={19} />
         <span>Relays</span>
       </button>
       <button
         type="button"
-        className={tab === "identity" ? "is-active" : ""}
-        onClick={() => onSelectTab("identity")}
+        className={tab === "identity" || tab === "settings" ? "is-active" : ""}
+        onClick={() => onSelectTab(tab === "identity" ? "settings" : "identity")}
       >
-        <KeyRound size={20} />
-        <span>Identity</span>
-      </button>
-      <button
-        type="button"
-        className={tab === "settings" ? "is-active" : ""}
-        onClick={() => onSelectTab("settings")}
-      >
-        <Settings size={20} />
-        <span>Settings</span>
+        <KeyRound size={19} />
+        <span>Account</span>
       </button>
     </nav>
   );

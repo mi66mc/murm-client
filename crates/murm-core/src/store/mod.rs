@@ -1,3 +1,4 @@
+mod cache;
 mod events;
 mod profiles;
 mod query;
@@ -14,6 +15,10 @@ use crate::error::CoreError;
 use crate::publication::{Publication, PublicationReference};
 use crate::transport::Filter;
 
+pub use cache::{
+    AutoCleanupSchedule, CacheDateField, CacheFilter, CacheKindCount, CachePurgeReport, CacheStats,
+    CachedEventSummary,
+};
 pub use query::matches_filters;
 
 /// Transport classification for configured relays (MIP-06 / MIP-09).

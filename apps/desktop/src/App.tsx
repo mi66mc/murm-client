@@ -1,12 +1,13 @@
 import React from "react";
 import { isTauriRuntime } from "./api";
 import { ComposerModal } from "./components/ComposerModal";
+import { DownloadedView } from "./components/DownloadedView";
 import { FeedView, pubItemKey } from "./components/FeedView";
 import { IdentityView } from "./components/IdentityView";
 import { MobileTabBar } from "./components/MobileTabBar";
 import { RelaysView } from "./components/RelaysView";
 import { SettingsView } from "./components/SettingsView";
-import { Sidebar } from "./components/Sidebar";
+import { TopNav } from "./components/TopNav";
 import { useMurmApp } from "./hooks/useMurmApp";
 import type { LocalDraft, Publication } from "./types";
 
@@ -36,6 +37,12 @@ export const App: React.FC = () => {
     app.setComposerOpen(true);
   };
 
+  const handleOpenCachedPublication = (signer: string, slug: string) => {
+    app.setRelayQueryItems(null);
+    app.setTab("feed");
+    app.setSelectedPubKey(`${signer}:${slug}`);
+  };
+
   const enabledRelays = app.relays.filter((r) => r.enabled).length;
   const activeItems =
     app.tab === "feed"
@@ -46,16 +53,20 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      <Sidebar
+      <TopNav
         tab={app.tab}
         feedCount={app.feedItems.length}
         myCount={app.myItems.length + app.drafts.length}
         starredCount={app.starredKeys.length}
+        cachedCount={app.cachedCount}
         enabledRelays={enabledRelays}
         identity={app.identity}
         settings={app.settings}
         onNavigateSection={app.navigateToSection}
-        onSelectTab={app.setTab}
+        onSelectTab={(nextTab) => {
+          app.setSelectedPubKey(null);
+          app.setTab(nextTab);
+        }}
         onNewPublication={handleOpenNew}
         onSwitchProfile={app.handleQuickSwitchProfile}
       />
@@ -117,6 +128,15 @@ export const App: React.FC = () => {
           />
         )}
 
+        {app.tab === "downloaded" && (
+          <DownloadedView
+            authorProfiles={app.authorProfiles}
+            onOpenPublication={handleOpenCachedPublication}
+            onRefreshAll={app.loadAll}
+            onNotify={app.notify}
+          />
+        )}
+
         {app.tab === "relays" && (
           <RelaysView
             relays={app.relays}
@@ -152,7 +172,10 @@ export const App: React.FC = () => {
         tab={app.tab}
         lastPostsSection={app.lastPostsSection}
         onNavigateSection={app.navigateToSection}
-        onSelectTab={app.setTab}
+        onSelectTab={(nextTab) => {
+          app.setSelectedPubKey(null);
+          app.setTab(nextTab);
+        }}
         onNewPublication={handleOpenNew}
       />
 

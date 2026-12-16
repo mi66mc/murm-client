@@ -1,10 +1,25 @@
+@media (max-width: 1080px) {
+  .topnav-icon-label {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
+  .topnav {
+    height: 50px;
+    padding: 0 12px;
+  }
+
+  .topnav-tabs,
+  .topnav-icon-group,
+  .topnav-profile {
+    display: none;
+  }
+
   .mobile-section-tabs {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 4px;
-    padding: 8px 12px 0;
-    background: var(--bg);
   }
 
   .mobile-section-tabs button {
@@ -26,38 +41,10 @@
   }
 
   .adv-top-grid,
-  .adv-fields-grid {
+  .adv-fields-grid,
+  .cache-stats-grid,
+  .cache-filter-grid {
     grid-template-columns: 1fr;
-  }
-
-  .app-shell {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr auto;
-  }
-
-  .sidebar {
-    display: none;
-  }
-
-  .main-area {
-    height: auto;
-    min-height: 0;
-  }
-
-  .feed-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .feed-layout .feed-reader-pane {
-    display: none;
-  }
-
-  .feed-layout.has-selection .feed-list-pane {
-    display: none;
-  }
-
-  .feed-layout.has-selection .feed-reader-pane {
-    display: flex;
   }
 
   .mobile-only {
@@ -70,6 +57,7 @@
     background: var(--surface);
     border-top: 1px solid var(--border);
     padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    flex-shrink: 0;
   }
 
   .mobile-tabbar button {
@@ -78,7 +66,7 @@
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-height: 48px;
+    min-height: 46px;
     border: none;
     background: transparent;
     color: var(--text-muted);
@@ -88,12 +76,21 @@
   }
 
   .mobile-tabbar button.is-active {
-    color: var(--accent);
-    font-weight: 600;
+    color: var(--text);
+    font-weight: 700;
   }
 
+  .feed-container,
   .single-pane {
     padding: 16px 14px 36px;
+  }
+
+  .pub-card:hover {
+    margin-left: 0;
+    margin-right: 0;
+    width: 100%;
+    padding-left: 8px;
+    padding-right: 8px;
   }
 
   .reader-topbar {
