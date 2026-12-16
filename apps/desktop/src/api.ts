@@ -3,7 +3,7 @@ import type {
   AuthorProfile,
   AutoCleanupSchedule,
   BundleImportSummary,
-  CachedEventSummary,
+  CachedEventsPage,
   CacheFilter,
   CachePurgeReport,
   CacheStats,
@@ -17,6 +17,7 @@ import type {
   IdentityStatus,
   LocalDraft,
   LocalQueryOptions,
+  LocalQueryPage,
   OutboxItem,
   Publication,
   PublishCommentInput,
@@ -134,6 +135,10 @@ export const api = {
 
   queryLocalPublications: (options: LocalQueryOptions) =>
     invoke<QueryResultItem[]>("query_local_publications", { options }),
+  queryLocalPublicationsPage: (options: LocalQueryOptions) =>
+    invoke<LocalQueryPage>("query_local_publications_page", { options }),
+  getLocalPublicationById: (eventId: string) =>
+    invoke<QueryResultItem | null>("get_local_publication_by_id", { eventId }),
   queryRelays: (request: RelayQueryRequest) =>
     invoke<RelayQueryResponse>("query_relays", { request }),
   fetchEventById: (eventId: string, relayId?: number | null) =>
@@ -193,7 +198,7 @@ export const api = {
   // Local Downloaded Cache & Auto-Cleanup Schedule
   getCacheStats: () => invoke<CacheStats>("get_cache_stats"),
   listCachedEvents: (filter: CacheFilter) =>
-    invoke<CachedEventSummary[]>("list_cached_events", { filter }),
+    invoke<CachedEventsPage>("list_cached_events", { filter }),
   deleteCachedEvent: (eventId: string) =>
     invoke<boolean>("delete_cached_event", { eventId }),
   purgeCachedEvents: (filter: CacheFilter, vacuum = false) =>

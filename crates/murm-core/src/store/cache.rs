@@ -40,6 +40,17 @@ pub struct CacheFilter {
     pub protect_own_and_starred: bool,
     #[serde(default)]
     pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: usize,
+}
+
+/// Paginated response for browsing downloaded cache items with exact total count and byte size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CachedEventsPage {
+    pub items: Vec<CachedEventSummary>,
+    pub total_matched: usize,
+    pub total_matched_bytes: usize,
+    pub has_more: bool,
 }
 
 /// Lightweight summary of a cached event stored locally in SQLite.
@@ -214,6 +225,18 @@ impl LocalStore {
         owned_pubkeys: &[String],
         active_profile: Option<&str>,
     ) -> Result<Vec<CachedEventSummary>, CoreError> {
+        Ok(self
+            .list_cached_events_page(filter, owned_pubkeys, active_profile)?
+            .items)
+    }
+
+    /// Returns a paginated slice of cached events along with exact `total_matched` and `total_matched_bytes`.
+    pub fn list_cached_events_page(
+        &self,
+        filter: &CacheFilter,
+        owned_pubkeys: &[String],
+        active_profile: Option<&str>,
+    ) -> Result<CachedEventsPage, CoreError> {
         let (owned_set, starred_set, outbox_set) =
             self.load_protection_sets(owned_pubkeys, active_profile)?;
 
@@ -251,7 +274,12 @@ impl LocalStore {
             ))
         })?;
 
-        let mut out = Vec::new();
+        let mut total_matched = 0usize;
+        let mut total_matched_bytes = 0usize;
+        let mut page_items = Vec::new();
+        let page_start = filter.offset;
+        let page_limit = filter.limit;
+
         for row in rows {
             let (id, signer, kind, created_at, slug, revision, status, raw_json, received_at) =
                 row?;
@@ -285,7 +313,7 @@ impl LocalStore {
                 .is_some_and(|s| starred_set.contains(&(signer.clone(), s.clone())));
             let is_queued = outbox_set.contains(&id);
 
-            if filter.protect_own_and_starred && (is_mine || is_starred || is_queued) {
+            if filter.protect_own_and_starred && (is_mine || is_starred || is_queued || kind == 7) {
                 continue;
             }
 
@@ -315,30 +343,41 @@ impl LocalStore {
                 }
             }
 
-            out.push(CachedEventSummary {
-                event_id: id,
-                kind,
-                signer,
-                created_at,
-                received_at,
-                slug,
-                revision,
-                status,
-                title,
-                preview,
-                size_bytes,
-                is_mine,
-                is_starred,
-                is_queued,
-            });
+            let match_idx = total_matched;
+            total_matched += 1;
+            total_matched_bytes += size_bytes;
 
-            if let Some(limit) = filter.limit {
-                if out.len() >= limit {
-                    break;
-                }
+            let in_window = match page_limit {
+                Some(lim) => match_idx >= page_start && page_items.len() < lim,
+                None => match_idx >= page_start,
+            };
+            if in_window {
+                page_items.push(CachedEventSummary {
+                    event_id: id,
+                    kind,
+                    signer,
+                    created_at,
+                    received_at,
+                    slug,
+                    revision,
+                    status,
+                    title,
+                    preview,
+                    size_bytes,
+                    is_mine,
+                    is_starred,
+                    is_queued,
+                });
             }
         }
-        Ok(out)
+
+        let has_more = page_start + page_items.len() < total_matched;
+        Ok(CachedEventsPage {
+            items: page_items,
+            total_matched,
+            total_matched_bytes,
+            has_more,
+        })
     }
 
     /// Deletes a single cached event by exact ID (retaining MIP-04/MIP-10 anti-rollback & revocations).
@@ -360,6 +399,7 @@ impl LocalStore {
     ) -> Result<CachePurgeReport, CoreError> {
         let mut unbounded = filter.clone();
         unbounded.limit = None;
+        unbounded.offset = 0;
         let matches = self.list_cached_events(&unbounded, owned_pubkeys, active_profile)?;
         let mut deleted_count = 0usize;
         let mut freed_bytes = 0usize;
@@ -451,6 +491,7 @@ impl LocalStore {
             search_text: None,
             protect_own_and_starred: schedule.protect_own_and_starred,
             limit: None,
+            offset: 0,
         };
 
         let report = self.purge_cached_events(&filter, owned_pubkeys, active_profile, false)?;
@@ -463,25 +504,20 @@ impl LocalStore {
     fn load_protection_sets(
         &self,
         owned_pubkeys: &[String],
-        active_profile: Option<&str>,
+        _active_profile: Option<&str>,
     ) -> Result<(HashSet<String>, HashSet<(String, String)>, HashSet<String>), CoreError> {
         let owned_set: HashSet<String> = owned_pubkeys.iter().cloned().collect();
 
+        // Protect publications starred by ANY local profile so switching profiles never risks losing stars.
         let mut starred_set = HashSet::new();
-        if let Some(profile) = active_profile {
-            for k in self.list_starred_keys(profile)? {
-                starred_set.insert((k.signer, k.publication));
-            }
-        } else {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT DISTINCT signer, publication FROM starred_publications")?;
-            let rows = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?;
-            for r in rows {
-                starred_set.insert(r?);
-            }
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT signer, publication FROM starred_publications")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for r in rows {
+            starred_set.insert(r?);
         }
 
         let outbox_set: HashSet<String> = self
@@ -648,6 +684,36 @@ mod tests {
         assert_eq!(stats.total_events, 4);
         assert_eq!(stats.own_events, 1);
         assert_eq!(stats.starred_events, 1);
+
+        // Verify pagination returns exact total_matched & has_more even with small page limit
+        let page1 = store
+            .list_cached_events_page(
+                &CacheFilter {
+                    limit: Some(2),
+                    offset: 0,
+                    ..Default::default()
+                },
+                &[me_pk.clone()],
+                Some(&me_pk),
+            )
+            .unwrap();
+        assert_eq!(page1.total_matched, 4);
+        assert_eq!(page1.items.len(), 2);
+        assert!(page1.has_more);
+
+        let page2 = store
+            .list_cached_events_page(
+                &CacheFilter {
+                    limit: Some(2),
+                    offset: 2,
+                    ..Default::default()
+                },
+                &[me_pk.clone()],
+                Some(&me_pk),
+            )
+            .unwrap();
+        assert_eq!(page2.items.len(), 2);
+        assert!(!page2.has_more);
 
         // Configure 30-day auto-cleanup protecting own & starred posts
         store

@@ -62,12 +62,13 @@ export const CleanupScheduleCard: React.FC<CleanupScheduleCardProps> = ({
         signer: null,
         search_text: null,
         protect_own_and_starred: schedule.protect_own_and_starred,
-        limit: null,
+        limit: 0,
+        offset: 0,
       })
-      .then((items) => {
+      .then((page) => {
         if (!cancelled) {
-          setPreviewCount(items.length);
-          setPreviewBytes(items.reduce((sum, i) => sum + i.size_bytes, 0));
+          setPreviewCount(page.total_matched);
+          setPreviewBytes(page.total_matched_bytes);
         }
       })
       .catch(() => {

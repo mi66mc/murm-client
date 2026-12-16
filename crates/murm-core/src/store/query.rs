@@ -10,7 +10,7 @@ use crate::publication::{
 };
 use crate::transport::{Filter, HeaderCondition};
 
-use super::{LocalQueryOptions, LocalStore, QueryResultItem, QueryViewMode};
+use super::{LocalQueryOptions, LocalQueryPage, LocalStore, QueryResultItem, QueryViewMode};
 
 impl LocalStore {
     /// Executes a local MIP-03 + MIP-04 + MIP-10 query against the verified SQLite cache.
@@ -18,6 +18,14 @@ impl LocalStore {
         &self,
         opts: &LocalQueryOptions,
     ) -> Result<Vec<QueryResultItem>, CoreError> {
+        Ok(self.query_local_publications_page(opts)?.items)
+    }
+
+    /// Executes a paginated local query returning exact `total` count and `has_more` flag.
+    pub fn query_local_publications_page(
+        &self,
+        opts: &LocalQueryOptions,
+    ) -> Result<LocalQueryPage, CoreError> {
         let resolver = self.build_delegation_resolver()?;
         let mut stmt = self.conn.prepare(
             "SELECT raw_json FROM events WHERE kind = ?1 ORDER BY created_at DESC, id DESC",
@@ -151,10 +159,18 @@ impl LocalStore {
             }
         }
 
-        if let Some(limit) = opts.limit {
-            out.truncate(limit);
-        }
-        Ok(out)
+        let total = out.len();
+        let start = opts.offset.min(total);
+        let items: Vec<QueryResultItem> = match opts.limit {
+            Some(limit) => out.into_iter().skip(start).take(limit).collect(),
+            None => out.into_iter().skip(start).collect(),
+        };
+        let has_more = start + items.len() < total;
+        Ok(LocalQueryPage {
+            items,
+            total,
+            has_more,
+        })
     }
 }
 

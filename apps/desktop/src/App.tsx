@@ -37,12 +37,6 @@ export const App: React.FC = () => {
     app.setComposerOpen(true);
   };
 
-  const handleOpenCachedPublication = (signer: string, slug: string) => {
-    app.setRelayQueryItems(null);
-    app.setTab("feed");
-    app.setSelectedPubKey(`${signer}:${slug}`);
-  };
-
   const enabledRelays = app.relays.filter((r) => r.enabled).length;
   const activeItems =
     app.tab === "feed"
@@ -50,13 +44,25 @@ export const App: React.FC = () => {
       : app.tab === "mine"
         ? app.myItems
         : app.starredItems;
+  const activeLocalTotal =
+    app.tab === "feed"
+      ? app.feedTotal
+      : app.tab === "mine"
+        ? app.myTotal
+        : app.starredTotal;
+  const activeLocalHasMore =
+    app.tab === "feed"
+      ? app.feedHasMore
+      : app.tab === "mine"
+        ? app.myHasMore
+        : app.starredHasMore;
 
   return (
     <div className="app-shell">
       <TopNav
         tab={app.tab}
-        feedCount={app.feedItems.length}
-        myCount={app.myItems.length + app.drafts.length}
+        feedCount={app.feedTotal}
+        myCount={app.myTotal + app.drafts.length}
         starredCount={app.starredKeys.length}
         cachedCount={app.cachedCount}
         enabledRelays={enabledRelays}
@@ -65,6 +71,7 @@ export const App: React.FC = () => {
         onNavigateSection={app.navigateToSection}
         onSelectTab={(nextTab) => {
           app.setSelectedPubKey(null);
+          app.setDirectReaderItem(null);
           app.setTab(nextTab);
         }}
         onNewPublication={handleOpenNew}
@@ -119,6 +126,16 @@ export const App: React.FC = () => {
               app.setRelayQueryCursors({});
               app.setActiveRelayQuerySpec(null);
             }}
+            localTotalCount={activeLocalTotal}
+            hasMoreLocalPages={activeLocalHasMore}
+            loadingMoreLocal={app.loadingMoreLocal}
+            onLoadMoreLocal={() =>
+              app.handleLoadMoreLocal(
+                app.tab === "mine" || app.tab === "starred" ? app.tab : "feed"
+              )
+            }
+            directReaderItem={app.directReaderItem}
+            onClearDirectReader={() => app.setDirectReaderItem(null)}
             outbox={app.outbox}
             onRetryOutbox={app.handleRetryOutbox}
             onNewPublication={handleOpenNew}
@@ -131,7 +148,7 @@ export const App: React.FC = () => {
         {app.tab === "downloaded" && (
           <DownloadedView
             authorProfiles={app.authorProfiles}
-            onOpenPublication={handleOpenCachedPublication}
+            onOpenPublication={app.handleOpenCachedPublicationById}
             onRefreshAll={app.loadAll}
             onNotify={app.notify}
           />

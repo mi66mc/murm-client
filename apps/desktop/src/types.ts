@@ -153,8 +153,15 @@ export interface LocalQueryOptions {
   filters: ProtocolFilter[];
   view: QueryViewMode;
   limit?: number;
+  offset?: number;
   starred_by_profile?: string;
   search_text?: string;
+}
+
+export interface LocalQueryPage {
+  items: QueryResultItem[];
+  total: number;
+  has_more: boolean;
 }
 
 export interface QueryResultItem {
@@ -401,6 +408,14 @@ export interface CacheFilter {
   search_text?: string | null;
   protect_own_and_starred: boolean;
   limit?: number | null;
+  offset?: number;
+}
+
+export interface CachedEventsPage {
+  items: CachedEventSummary[];
+  total_matched: number;
+  total_matched_bytes: number;
+  has_more: boolean;
 }
 
 export interface CachedEventSummary {

@@ -16,10 +16,10 @@ use commands::identity::{
     lock_identity, rename_profile, switch_profile, unlock_identity,
 };
 use commands::publications::{
-    delete_draft, export_bundle_string, export_my_posts_bundle, import_bundle_string, list_drafts,
-    list_outbox, list_publication_revisions, list_publications, list_starred_keys,
-    publish_publication, query_local_publications, retry_outbox, save_draft, toggle_star,
-    withdraw_publication,
+    delete_draft, export_bundle_string, export_my_posts_bundle, get_local_publication_by_id,
+    import_bundle_string, list_drafts, list_outbox, list_publication_revisions, list_publications,
+    list_starred_keys, publish_publication, query_local_publications,
+    query_local_publications_page, retry_outbox, save_draft, toggle_star, withdraw_publication,
 };
 use commands::relays::{
     add_relay, fetch_event_by_id, get_settings, list_relays, probe_relay_info, query_relays,
@@ -71,6 +71,8 @@ pub fn run() {
             save_draft,
             delete_draft,
             query_local_publications,
+            query_local_publications_page,
+            get_local_publication_by_id,
             get_author_profiles_map,
             publish_profile,
             withdraw_profile,

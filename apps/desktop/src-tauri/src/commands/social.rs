@@ -250,17 +250,29 @@ pub async fn fetch_comments_from_relays(
                 continue;
             }
         };
-        match client.query_events(&query).await {
-            Ok(resp) => {
-                fetched += resp.events.len();
-                let store = state.open_store()?;
-                for ev in &resp.events {
-                    if store.put_verified_event(ev).map_err(|e| e.to_string())? {
-                        newly_cached += 1;
+        let mut cursor: Option<String> = None;
+        for _page in 0..5 {
+            let mut paged_query = query.clone();
+            paged_query.cursor = cursor.clone();
+            match client.query_events(&paged_query).await {
+                Ok(resp) => {
+                    fetched += resp.events.len();
+                    let store = state.open_store()?;
+                    for ev in &resp.events {
+                        if store.put_verified_event(ev).map_err(|e| e.to_string())? {
+                            newly_cached += 1;
+                        }
+                    }
+                    cursor = resp.next_cursor;
+                    if cursor.is_none() {
+                        break;
                     }
                 }
+                Err(err) => {
+                    errors.push(format!("{}: {err}", relay.name));
+                    break;
+                }
             }
-            Err(err) => errors.push(format!("{}: {err}", relay.name)),
         }
     }
 

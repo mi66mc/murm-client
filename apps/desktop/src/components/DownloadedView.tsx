@@ -20,13 +20,15 @@ import { Identicon } from "./Identicon";
 
 interface DownloadedViewProps {
   authorProfiles: Record<string, AuthorProfile>;
-  onOpenPublication: (signer: string, slug: string) => void;
+  onOpenPublication: (eventId: string) => Promise<void> | void;
   onRefreshAll: () => Promise<void>;
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
 type DownloadedSubTab = "items" | "schedule";
 type AgePreset = "all" | "7d" | "30d" | "90d" | "custom";
+
+const CACHE_PAGE_SIZE = 50;
 
 const KIND_LABELS: Record<number, string> = {
   0: "profile",
@@ -62,7 +64,11 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
   const [subTab, setSubTab] = useState<DownloadedSubTab>("items");
   const [stats, setStats] = useState<CacheStats | null>(null);
   const [items, setItems] = useState<CachedEventSummary[]>([]);
+  const [totalMatched, setTotalMatched] = useState(0);
+  const [totalMatchedBytes, setTotalMatchedBytes] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [purging, setPurging] = useState(false);
 
   const [selectedKinds, setSelectedKinds] = useState<number[]>([]);
@@ -74,7 +80,7 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
   const [searchText, setSearchText] = useState("");
   const [protectOwn, setProtectOwn] = useState(true);
 
-  const activeFilter = useMemo<CacheFilter>(() => {
+  const baseFilter = useMemo<Omit<CacheFilter, "limit" | "offset">>(() => {
     const now = Math.floor(Date.now() / 1000);
     let beforeTs: number | null = null;
     let afterTs: number | null = null;
@@ -95,7 +101,6 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
       signer: signerFilter.trim() || null,
       search_text: searchText.trim() || null,
       protect_own_and_starred: protectOwn,
-      limit: 500,
     };
   }, [
     selectedKinds,
@@ -111,27 +116,49 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
   const loadCache = useCallback(async () => {
     setLoading(true);
     try {
-      const [s, list] = await Promise.all([
+      const [s, page] = await Promise.all([
         api.getCacheStats(),
-        api.listCachedEvents(activeFilter),
+        api.listCachedEvents({
+          ...baseFilter,
+          limit: CACHE_PAGE_SIZE,
+          offset: 0,
+        }),
       ]);
       setStats(s);
-      setItems(list);
+      setItems(page.items);
+      setTotalMatched(page.total_matched);
+      setTotalMatchedBytes(page.total_matched_bytes);
+      setHasMore(page.has_more);
     } catch (err) {
       onNotify(String(err), true);
     } finally {
       setLoading(false);
     }
-  }, [activeFilter, onNotify]);
+  }, [baseFilter, onNotify]);
 
   useEffect(() => {
     loadCache();
   }, [loadCache]);
 
-  const matchedBytes = useMemo(
-    () => items.reduce((sum, item) => sum + item.size_bytes, 0),
-    [items]
-  );
+  const handleLoadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await api.listCachedEvents({
+        ...baseFilter,
+        limit: CACHE_PAGE_SIZE,
+        offset: items.length,
+      });
+      setItems((prev) => [...prev, ...page.items]);
+      setTotalMatched(page.total_matched);
+      setTotalMatchedBytes(page.total_matched_bytes);
+      setHasMore(page.has_more);
+    } catch (err) {
+      onNotify(String(err), true);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const handleDeleteOne = async (item: CachedEventSummary) => {
     try {
@@ -145,20 +172,23 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
   };
 
   const handlePurgeMatching = async (vacuum: boolean) => {
-    if (items.length === 0) return;
+    if (totalMatched === 0) return;
     const protectNote = protectOwn
-      ? "Your own posts, starred items, and offline outbox are protected."
+      ? "Protected: posts from all your local profiles, starred items across all profiles, offline outbox, and MIP-10 revocations."
       : "WARNING: Protection is OFF — own/starred items matching this filter WILL be deleted.";
     if (
       !window.confirm(
-        `Delete ${items.length} downloaded item(s) (${formatBytes(matchedBytes)}) matching the current filters?\n\n${protectNote}`
+        `Delete ALL ${totalMatched} downloaded item(s) (${formatBytes(totalMatchedBytes)}) matching the current filters?\n\n${protectNote}`
       )
     ) {
       return;
     }
     setPurging(true);
     try {
-      const report = await api.purgeCachedEvents(activeFilter, vacuum);
+      const report = await api.purgeCachedEvents(
+        { ...baseFilter, limit: null, offset: 0 },
+        vacuum
+      );
       await loadCache();
       await onRefreshAll();
       onNotify(
@@ -177,8 +207,8 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
         <div>
           <h2>Downloaded &amp; Local Cache</h2>
           <p className="muted-sm">
-            Inspect verified events stored in SQLite, clean by date/kind, and schedule
-            automatic retention rules
+            Inspect verified events stored in SQLite, clean by date/kind/author, and
+            schedule automatic retention rules
           </p>
         </div>
       </div>
@@ -340,103 +370,132 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
                   onChange={(e) => setProtectOwn(e.target.checked)}
                 />
                 <ShieldCheck size={14} />
-                <span>Protect my posts, starred &amp; outbox</span>
+                <span>Protect my posts, starred, outbox &amp; revocations</span>
               </label>
 
               <div className="header-btn-group">
                 <span className="muted-sm" style={{ margin: 0 }}>
-                  {items.length} item(s) · {formatBytes(matchedBytes)}
+                  Showing {items.length} of {totalMatched} ·{" "}
+                  {formatBytes(totalMatchedBytes)}
                 </span>
                 <button
                   type="button"
                   className="btn btn-danger-ghost btn-sm"
-                  disabled={purging || items.length === 0}
+                  disabled={purging || totalMatched === 0}
                   onClick={() => handlePurgeMatching(true)}
                 >
                   <Trash2 size={14} />
                   <span>
-                    {purging ? "Cleaning…" : `Clean Filtered (${items.length})`}
+                    {purging ? "Cleaning…" : `Clean All Matching (${totalMatched})`}
                   </span>
                 </button>
               </div>
             </div>
+            <p className="muted-sm" style={{ margin: 0 }}>
+              Note: MIP-04 anti-rollback high-water marks and MIP-10 revocation records
+              remain protected in SQLite even after clearing cached payloads.
+            </p>
           </div>
 
           <div className="cache-list">
             {loading && items.length === 0 ? (
-              <p className="muted-sm">Loading local cache…</p>
+              <div style={{ padding: 18 }}>
+                <p className="muted-sm">Loading local cache…</p>
+              </div>
             ) : items.length === 0 ? (
-              <div className="empty-state card">
+              <div className="empty-state">
                 <HardDrive size={28} />
                 <h3>No matching downloaded items</h3>
                 <p>
-                  Try widening your date/kind filters or unchecking the protection toggle
-                  to inspect your own posts.
+                  {protectOwn && stats && stats.total_events > 0
+                    ? "Your cached events are currently hidden by the protection toggle (own posts, starred items, or outbox). Uncheck it above to view all cached items."
+                    : "Try widening your date or kind filters."}
                 </p>
               </div>
             ) : (
-              items.map((item) => {
-                const prof = authorProfiles[item.signer];
-                return (
-                  <div key={item.event_id} className="cache-row">
-                    <div className="cache-row-main">
-                      <div className="cache-row-top">
-                        <span className="rev-badge">
-                          k{item.kind} {KIND_LABELS[item.kind] ?? "event"}
-                        </span>
-                        {item.revision && (
-                          <span className="rev-badge">r{item.revision}</span>
+              <>
+                {items.map((item) => {
+                  const prof = authorProfiles[item.signer];
+                  return (
+                    <div key={item.event_id} className="cache-row">
+                      <div className="cache-row-main">
+                        <div className="cache-row-top">
+                          <span className="rev-badge">
+                            k{item.kind} {KIND_LABELS[item.kind] ?? "event"}
+                          </span>
+                          {item.revision && (
+                            <span className="rev-badge">r{item.revision}</span>
+                          )}
+                          <strong className="cache-row-title">
+                            {item.title || item.slug || shortHex(item.event_id, 10, 8)}
+                          </strong>
+                          {item.is_mine && <span className="you-tag">mine</span>}
+                          {item.is_starred && (
+                            <span className="status-pill is-warn">starred</span>
+                          )}
+                          {item.is_queued && (
+                            <span className="status-pill is-warn">outbox</span>
+                          )}
+                          {item.kind === 7 && (
+                            <span className="status-pill is-ok">security record</span>
+                          )}
+                        </div>
+
+                        {item.preview && (
+                          <p className="cache-row-preview">{item.preview}</p>
                         )}
-                        <strong className="cache-row-title">
-                          {item.title || item.slug || shortHex(item.event_id, 10, 8)}
-                        </strong>
-                        {item.is_mine && <span className="you-tag">mine</span>}
-                        {item.is_starred && (
-                          <span className="status-pill is-warn">starred</span>
-                        )}
-                        {item.is_queued && (
-                          <span className="status-pill is-warn">outbox</span>
-                        )}
+
+                        <div className="cache-row-meta">
+                          <Identicon pubkey={item.signer} size={15} />
+                          <span>
+                            {prof?.display_name || shortHex(item.signer, 6, 4)}
+                          </span>
+                          <span>· downloaded {formatUnixTime(item.received_at)}</span>
+                          <span>· published {formatUnixTime(item.created_at)}</span>
+                          <span>· {formatBytes(item.size_bytes)}</span>
+                        </div>
                       </div>
 
-                      {item.preview && (
-                        <p className="cache-row-preview">{item.preview}</p>
-                      )}
-
-                      <div className="cache-row-meta">
-                        <Identicon pubkey={item.signer} size={15} />
-                        <span>
-                          {prof?.display_name || shortHex(item.signer, 6, 4)}
-                        </span>
-                        <span>· downloaded {formatUnixTime(item.received_at)}</span>
-                        <span>· published {formatUnixTime(item.created_at)}</span>
-                        <span>· {formatBytes(item.size_bytes)}</span>
-                      </div>
-                    </div>
-
-                    <div className="cache-row-actions">
-                      {item.kind === 1 && item.slug && (
+                      <div className="cache-row-actions">
+                        {item.kind === 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => onOpenPublication(item.event_id)}
+                            title="Open this exact cached revision in Reader"
+                          >
+                            <ExternalLink size={13} /> Open
+                          </button>
+                        )}
                         <button
                           type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => onOpenPublication(item.signer, item.slug!)}
-                          title="Open in Reader"
+                          className="btn btn-icon btn-danger-ghost"
+                          onClick={() => handleDeleteOne(item)}
+                          title="Remove from local cache"
                         >
-                          <ExternalLink size={13} /> Open
+                          <Trash2 size={14} />
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-danger-ghost"
-                        onClick={() => handleDeleteOne(item)}
-                        title="Remove from local cache"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      </div>
                     </div>
+                  );
+                })}
+
+                {hasMore && (
+                  <div style={{ padding: 12 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary load-more-btn"
+                      style={{ margin: 0, width: "100%" }}
+                      disabled={loadingMore}
+                      onClick={handleLoadMore}
+                    >
+                      {loadingMore
+                        ? "Loading more…"
+                        : `Load more (${items.length} of ${totalMatched})`}
+                    </button>
                   </div>
-                );
-              })
+                )}
+              </>
             )}
           </div>
         </>

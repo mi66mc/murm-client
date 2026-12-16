@@ -3,10 +3,11 @@ use murm_core::event::Event;
 use murm_core::pow::mine_event_pow;
 use murm_core::publication::{
     CurrentPublication, Publication, PublicationDraft, PublicationReference, PublicationStatus,
+    parse_publication,
 };
 use murm_core::store::{
-    ClientSettings, LocalDraft, LocalQueryOptions, OutboxItem, QueryResultItem, StarredKey,
-    coarsen_timestamp, unix_now,
+    ClientSettings, LocalDraft, LocalQueryOptions, LocalQueryPage, OutboxItem, QueryResultItem,
+    StarredKey, coarsen_timestamp, unix_now,
 };
 use murm_core::transport::RelayClient;
 use serde::{Deserialize, Serialize};
@@ -120,6 +121,48 @@ pub fn query_local_publications(
     store
         .query_local_publications(&options)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn query_local_publications_page(
+    state: State<'_, AppState>,
+    mut options: LocalQueryOptions,
+) -> Result<LocalQueryPage, String> {
+    if options.starred_by_profile.as_deref() == Some("__active__") {
+        options.starred_by_profile = Some(state.active_profile_scope()?);
+    }
+    let store = state.open_store()?;
+    store
+        .query_local_publications_page(&options)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_local_publication_by_id(
+    state: State<'_, AppState>,
+    event_id: String,
+) -> Result<Option<QueryResultItem>, String> {
+    let store = state.open_store()?;
+    let Some(ev) = store.get_event(&event_id).map_err(|e| e.to_string())? else {
+        return Ok(None);
+    };
+    let resolver = store
+        .build_delegation_resolver()
+        .map_err(|e| e.to_string())?;
+    let auth = resolver.resolve(&ev);
+    let mut parsed = parse_publication(&ev).map_err(|e| e.to_string())?;
+    parsed.logical_author = auth.logical_author;
+    parsed.delegation_id = auth.delegation_id;
+    let revs = store
+        .list_publication_revisions(&parsed.logical_author, &parsed.publication)
+        .unwrap_or_default();
+    Ok(Some(QueryResultItem {
+        current: parsed,
+        revision_count: revs.len().max(1),
+        has_conflict: false,
+        conflicting_event_ids: Vec::new(),
+        is_raw_view: true,
+    }))
 }
 
 #[tauri::command]

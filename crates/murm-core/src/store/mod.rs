@@ -17,7 +17,7 @@ use crate::transport::Filter;
 
 pub use cache::{
     AutoCleanupSchedule, CacheDateField, CacheFilter, CacheKindCount, CachePurgeReport, CacheStats,
-    CachedEventSummary,
+    CachedEventSummary, CachedEventsPage,
 };
 pub use query::matches_filters;
 
@@ -153,6 +153,14 @@ pub struct QueryResultItem {
     pub is_raw_view: bool,
 }
 
+/// Paginated result for local SQLite publication queries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalQueryPage {
+    pub items: Vec<QueryResultItem>,
+    pub total: usize,
+    pub has_more: bool,
+}
+
 /// Local SQLite query options mirroring full MIP-03 + MIP-04 filter semantics plus local text search & stars.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LocalQueryOptions {
@@ -162,6 +170,8 @@ pub struct LocalQueryOptions {
     pub view: QueryViewMode,
     #[serde(default)]
     pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: usize,
     /// When set, restrict results to publications starred by this profile pubkey.
     #[serde(default)]
     pub starred_by_profile: Option<String>,

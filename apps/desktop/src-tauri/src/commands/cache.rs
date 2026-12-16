@@ -1,6 +1,6 @@
 use murm_core::keys::list_profiles;
 use murm_core::store::{
-    AutoCleanupSchedule, CacheFilter, CachePurgeReport, CacheStats, CachedEventSummary,
+    AutoCleanupSchedule, CacheFilter, CachePurgeReport, CacheStats, CachedEventsPage,
 };
 use tauri::State;
 
@@ -28,12 +28,12 @@ pub fn get_cache_stats(state: State<'_, AppState>) -> Result<CacheStats, String>
 pub fn list_cached_events(
     state: State<'_, AppState>,
     filter: CacheFilter,
-) -> Result<Vec<CachedEventSummary>, String> {
+) -> Result<CachedEventsPage, String> {
     let owned = owned_pubkeys(&state);
     let active = state.current_active_pubkey()?;
     let store = state.open_store()?;
     store
-        .list_cached_events(&filter, &owned, active.as_deref())
+        .list_cached_events_page(&filter, &owned, active.as_deref())
         .map_err(|e| e.to_string())
 }
 

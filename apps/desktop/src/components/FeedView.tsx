@@ -65,6 +65,12 @@ interface FeedViewProps {
   hasMoreRelayPages: boolean;
   onLoadMoreRelayResults: () => Promise<void>;
   onClearRelayResults: () => void;
+  localTotalCount: number;
+  hasMoreLocalPages: boolean;
+  loadingMoreLocal: boolean;
+  onLoadMoreLocal: () => Promise<void>;
+  directReaderItem: QueryResultItem | null;
+  onClearDirectReader: () => void;
   outbox: OutboxItem[];
   onRetryOutbox: () => void;
   onNewPublication: () => void;
@@ -118,6 +124,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
   hasMoreRelayPages,
   onLoadMoreRelayResults,
   onClearRelayResults,
+  localTotalCount,
+  hasMoreLocalPages,
+  loadingMoreLocal,
+  onLoadMoreLocal,
+  directReaderItem,
+  onClearDirectReader,
   outbox,
   onRetryOutbox,
   onNewPublication,
@@ -147,6 +159,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   }, [items, searchQuery]);
 
   const selectedItem =
+    directReaderItem ??
     filtered.find((it) => pubItemKey(it) === selectedKey) ??
     items.find((it) => pubItemKey(it) === selectedKey) ??
     null;
@@ -174,7 +187,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
             starKey(selectedItem.current.signer, selectedItem.current.publication)
           )}
           onToggleStar={onToggleStar}
-          onBack={() => onSelect(null)}
+          onBack={() => {
+            onSelect(null);
+            onClearDirectReader();
+          }}
           onEdit={onEdit}
           onWithdraw={onWithdraw}
           onNotify={onNotify}
@@ -442,7 +458,20 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 >
                   {queryingRelays
                     ? "Loading more…"
-                    : `Load more (${advancedFilters.limit})`}
+                    : `Load more from relays (${advancedFilters.limit})`}
+                </button>
+              )}
+
+              {!(section === "feed" && isShowingRelayResults) && hasMoreLocalPages && (
+                <button
+                  type="button"
+                  className="btn btn-secondary load-more-btn"
+                  disabled={loadingMoreLocal}
+                  onClick={onLoadMoreLocal}
+                >
+                  {loadingMoreLocal
+                    ? "Loading more…"
+                    : `Load more (${items.length} of ${localTotalCount})`}
                 </button>
               )}
             </>

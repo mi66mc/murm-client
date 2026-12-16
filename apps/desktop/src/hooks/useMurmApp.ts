@@ -23,6 +23,8 @@ import type {
   StarredKey,
 } from "../types";
 
+const LOCAL_PAGE_SIZE = 25;
+
 const DEFAULT_SETTINGS: ClientSettings = {
   tor_fail_closed: false,
   socks5_proxy: "socks5h://127.0.0.1:9050",
@@ -55,8 +57,16 @@ export function useMurmApp() {
   const [relays, setRelays] = useState<RelayConfig[]>([]);
 
   const [feedItems, setFeedItems] = useState<QueryResultItem[]>([]);
+  const [feedTotal, setFeedTotal] = useState(0);
+  const [feedHasMore, setFeedHasMore] = useState(false);
   const [myItems, setMyItems] = useState<QueryResultItem[]>([]);
+  const [myTotal, setMyTotal] = useState(0);
+  const [myHasMore, setMyHasMore] = useState(false);
   const [starredItems, setStarredItems] = useState<QueryResultItem[]>([]);
+  const [starredTotal, setStarredTotal] = useState(0);
+  const [starredHasMore, setStarredHasMore] = useState(false);
+  const [loadingMoreLocal, setLoadingMoreLocal] = useState(false);
+  const [directReaderItem, setDirectReaderItem] = useState<QueryResultItem | null>(null);
   const [starredKeys, setStarredKeys] = useState<StarredKey[]>([]);
   const [drafts, setDrafts] = useState<LocalDraft[]>([]);
   const [outbox, setOutbox] = useState<OutboxItem[]>([]);
@@ -134,23 +144,29 @@ export function useMurmApp() {
           ? [activeId.pubkey]
           : [];
 
-      const [feedRes, myRes, starredRes, starsList, draftList, queued, profilesMap, cacheStats] =
+      const feedPageLimit = appliedLocalLimit ?? LOCAL_PAGE_SIZE;
+      const [feedPage, myPage, starredPage, starsList, draftList, queued, profilesMap, cacheStats] =
         await Promise.all([
-          api.queryLocalPublications({
+          api.queryLocalPublicationsPage({
             filters: feedFilters,
             view: appliedLocalView,
-            limit: appliedLocalLimit,
+            limit: feedPageLimit,
+            offset: 0,
           }),
           mySigners.length > 0
-            ? api.queryLocalPublications({
+            ? api.queryLocalPublicationsPage({
                 filters: [{ kinds: [1], signers: mySigners }],
                 view: "current",
+                limit: LOCAL_PAGE_SIZE,
+                offset: 0,
               })
-            : Promise.resolve<QueryResultItem[]>([]),
-          api.queryLocalPublications({
+            : Promise.resolve({ items: [], total: 0, has_more: false }),
+          api.queryLocalPublicationsPage({
             filters: [],
             view: "current",
             starred_by_profile: "__active__",
+            limit: LOCAL_PAGE_SIZE,
+            offset: 0,
           }),
           api.listStarredKeys(),
           api.listDrafts(),
@@ -159,9 +175,15 @@ export function useMurmApp() {
           api.getCacheStats(),
         ]);
 
-      setFeedItems(feedRes);
-      setMyItems(myRes);
-      setStarredItems(starredRes);
+      setFeedItems(feedPage.items);
+      setFeedTotal(feedPage.total);
+      setFeedHasMore(feedPage.has_more);
+      setMyItems(myPage.items);
+      setMyTotal(myPage.total);
+      setMyHasMore(myPage.has_more);
+      setStarredItems(starredPage.items);
+      setStarredTotal(starredPage.total);
+      setStarredHasMore(starredPage.has_more);
       setStarredKeys(starsList);
       setDrafts(draftList);
       setOutbox(queued);
@@ -239,6 +261,75 @@ export function useMurmApp() {
     setLastPostsSection(section);
     setTab(section);
     setSelectedPubKey(null);
+    setDirectReaderItem(null);
+  };
+
+  const handleLoadMoreLocal = async (section: PostsSection) => {
+    if (!isTauriRuntime() || loadingMoreLocal) return;
+    setLoadingMoreLocal(true);
+    try {
+      const activeId = identityRef.current;
+      if (section === "feed") {
+        const feedFilters: ProtocolFilter[] =
+          appliedLocalFilters.length > 0
+            ? appliedLocalFilters
+            : [{ kinds: [1], header: [{ path: "/status", op: "eq", value: "published" }] }];
+        const page = await api.queryLocalPublicationsPage({
+          filters: feedFilters,
+          view: appliedLocalView,
+          limit: appliedLocalLimit ?? LOCAL_PAGE_SIZE,
+          offset: feedItems.length,
+        });
+        setFeedItems((prev) => [...prev, ...page.items]);
+        setFeedTotal(page.total);
+        setFeedHasMore(page.has_more);
+      } else if (section === "mine") {
+        const mySigners = showAllMyProfiles
+          ? activeId.profiles.map((p) => p.pubkey)
+          : activeId.pubkey
+            ? [activeId.pubkey]
+            : [];
+        if (mySigners.length === 0) return;
+        const page = await api.queryLocalPublicationsPage({
+          filters: [{ kinds: [1], signers: mySigners }],
+          view: "current",
+          limit: LOCAL_PAGE_SIZE,
+          offset: myItems.length,
+        });
+        setMyItems((prev) => [...prev, ...page.items]);
+        setMyTotal(page.total);
+        setMyHasMore(page.has_more);
+      } else if (section === "starred") {
+        const page = await api.queryLocalPublicationsPage({
+          filters: [],
+          view: "current",
+          starred_by_profile: "__active__",
+          limit: LOCAL_PAGE_SIZE,
+          offset: starredItems.length,
+        });
+        setStarredItems((prev) => [...prev, ...page.items]);
+        setStarredTotal(page.total);
+        setStarredHasMore(page.has_more);
+      }
+    } catch (err) {
+      notify(String(err), true);
+    } finally {
+      setLoadingMoreLocal(false);
+    }
+  };
+
+  const handleOpenCachedPublicationById = async (eventId: string) => {
+    try {
+      const found = await api.getLocalPublicationById(eventId);
+      if (!found) {
+        notify("Cached publication not found (it may have been removed).", true);
+        return;
+      }
+      setDirectReaderItem(found);
+      setTab("feed");
+    } catch (err) {
+      notify(String(err), true);
+    }
   };
 
   const handleToggleStar = async (signer: string, publication: string) => {
@@ -537,8 +628,17 @@ export function useMurmApp() {
     settings,
     relays,
     feedItems,
+    feedTotal,
+    feedHasMore,
     myItems,
+    myTotal,
+    myHasMore,
     starredItems,
+    starredTotal,
+    starredHasMore,
+    loadingMoreLocal,
+    directReaderItem,
+    setDirectReaderItem,
     starredKeys,
     starredSet,
     drafts,
@@ -573,6 +673,8 @@ export function useMurmApp() {
     notify,
     loadAll,
     navigateToSection,
+    handleLoadMoreLocal,
+    handleOpenCachedPublicationById,
     handleToggleStar,
     handleFetchLatest10,
     handleApplyAdvancedFilters,

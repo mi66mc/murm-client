@@ -19,6 +19,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
   onNotify,
 }) => {
   const [comments, setComments] = useState<Comment[]>([]);
+  const [visibleCount, setVisibleCount] = useState(25);
   const [loading, setLoading] = useState(false);
   const [posting, setPosting] = useState(false);
   const [body, setBody] = useState("");
@@ -36,6 +37,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
   useEffect(() => {
     setReplyTarget(null);
     setBody("");
+    setVisibleCount(25);
     loadLocal();
   }, [loadLocal]);
 
@@ -164,7 +166,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
         </p>
       ) : (
         <div className="comment-list">
-          {comments.map((c) => {
+          {comments.slice(0, visibleCount).map((c) => {
             const prof = authorProfiles[c.logical_author];
             const isNested = c.reply_to !== rootEventId && commentById.has(c.reply_to);
             const isMine =
@@ -212,6 +214,16 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
               </div>
             );
           })}
+          {comments.length > visibleCount && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              style={{ alignSelf: "flex-start" }}
+              onClick={() => setVisibleCount((v) => v + 25)}
+            >
+              Show more comments ({visibleCount} / {comments.length})
+            </button>
+          )}
         </div>
       )}
     </section>
