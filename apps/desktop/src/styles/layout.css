@@ -7,18 +7,24 @@
   background: var(--bg);
 }
 
-/* Minimal monochrome TopNav */
+/* Minimal monochrome TopNav integrated with frameless desktop titlebar */
 .topnav {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  height: 54px;
-  padding: 0 22px;
+  gap: 8px;
+  height: 46px;
+  padding: 0 0 0 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   user-select: none;
+}
+
+.topnav-drag-spacer {
+  flex: 1;
+  min-width: 24px;
+  height: 100%;
 }
 
 .topnav-left,
@@ -27,6 +33,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  height: 100%;
 }
 
 .topnav-brand {
@@ -66,7 +73,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  height: 54px;
+  height: 46px;
 }
 
 .topnav-tab {
@@ -207,6 +214,38 @@
 
 .topnav-profile-btn:hover {
   background: var(--surface-subtle);
+}
+
+/* Frameless window controls (Windows / Linux desktop) */
+.win-controls {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  margin-left: 6px;
+  border-left: 1px solid var(--border);
+}
+
+.win-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.win-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.win-btn.is-close:hover {
+  background: #dc2626;
+  color: #ffffff;
 }
 
 .main-area {

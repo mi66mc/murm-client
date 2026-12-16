@@ -12,6 +12,7 @@ import { shortHex } from "../api";
 import type { ClientSettings, IdentityStatus } from "../types";
 import type { PostsSection } from "./FeedView";
 import { Identicon } from "./Identicon";
+import { WindowControls } from "./WindowControls";
 
 export type NavTab =
   | "feed"
@@ -51,7 +52,7 @@ export const TopNav: React.FC<TopNavProps> = ({
   onNewPublication,
   onSwitchProfile,
 }) => (
-  <header className="topnav" aria-label="Primary navigation">
+  <header className="topnav" aria-label="Primary navigation" data-tauri-drag-region>
     <div className="topnav-left">
       <button
         type="button"
@@ -102,6 +103,8 @@ export const TopNav: React.FC<TopNavProps> = ({
         </button>
       </nav>
     </div>
+
+    <div className="topnav-drag-spacer" data-tauri-drag-region />
 
     <div className="topnav-right">
       <button
@@ -187,6 +190,8 @@ export const TopNav: React.FC<TopNavProps> = ({
           )}
         </div>
       )}
+
+      <WindowControls />
     </div>
   </header>
 );

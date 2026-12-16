@@ -1,7 +1,7 @@
 @media (max-width: 1120px) {
   .topnav {
-    padding: 0 12px;
-    gap: 8px;
+    padding: 0 0 0 12px;
+    gap: 6px;
   }
 
   .topnav-tab {
@@ -16,8 +16,8 @@
 
 @media (max-width: 720px) {
   .topnav {
-    height: 50px;
-    padding: 0 12px;
+    height: 46px;
+    padding: 0 0 0 12px;
   }
 
   .topnav-tabs,
