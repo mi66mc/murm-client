@@ -1,7 +1,11 @@
 @media (max-width: 1120px) {
   .topnav {
-    padding: 0 0 0 12px;
+    padding: 0 12px;
     gap: 6px;
+  }
+
+  .win-controls {
+    margin-right: -12px;
   }
 
   .topnav-tab {
@@ -14,10 +18,17 @@
   }
 }
 
+@media (max-width: 960px) {
+  .adv-top-grid,
+  .adv-fields-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 720px) {
   .topnav {
     height: 46px;
-    padding: 0 0 0 12px;
+    padding: 0 12px;
   }
 
   .topnav-tabs,
@@ -95,12 +106,10 @@
     padding: 16px 14px 36px;
   }
 
-  .pub-card:hover {
-    margin-left: 0;
-    margin-right: 0;
+  .pub-card {
+    margin: 0;
     width: 100%;
-    padding-left: 8px;
-    padding-right: 8px;
+    padding: 16px 8px;
   }
 
   .reader-topbar {

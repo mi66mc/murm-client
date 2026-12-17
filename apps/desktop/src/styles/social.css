@@ -219,6 +219,16 @@
   flex-wrap: wrap;
 }
 
+.chip-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  opacity: 0.72;
+}
+
+.btn-primary .chip-count {
+  opacity: 0.88;
+}
+
 .cache-inline-select {
   margin-left: auto;
   padding: 5px 9px;

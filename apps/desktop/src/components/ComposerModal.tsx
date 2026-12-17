@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
   Edit3,
+  ExternalLink,
   Plus,
   Save,
   Send,
@@ -10,6 +11,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import { isSafeHttpUrl } from "../api";
 import { SafeMarkdown } from "../markdown";
 import type {
   LocalDraft,
@@ -54,7 +56,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
 }) => {
   const isRevision = Boolean(initial);
   const nextRevision = (initial?.revision ?? 0) + 1;
-  const [draftId, setDraftId] = useState<number | null>(initialDraft?.id ?? null);
+  const [draftId] = useState<number | null>(initialDraft?.id ?? null);
   const [slug, setSlug] = useState(
     initialDraft?.publication ?? initial?.publication ?? ""
   );
@@ -83,6 +85,24 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
   const [mode, setMode] = useState<ComposerMode>("write");
   const [savingDraft, setSavingDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const initialTitle = initialDraft?.title ?? initial?.title ?? "";
+  const initialSummary = initialDraft?.summary ?? initial?.summary ?? "";
+  const initialSlug = initialDraft?.publication ?? initial?.publication ?? "";
+  const initialContent = initialDraft?.content ?? initial?.content ?? "";
+  const isDirty =
+    title !== initialTitle ||
+    summary !== initialSummary ||
+    slug !== initialSlug ||
+    content !== initialContent;
+
+  const requestClose = useCallback(() => {
+    if (submitting || savingDraft) return;
+    if (isDirty && !window.confirm("Discard unsaved changes to this publication?")) {
+      return;
+    }
+    onClose();
+  }, [submitting, savingDraft, isDirty, onClose]);
 
   const wordCount = useMemo(() => {
     const trimmed = content.trim();
@@ -150,7 +170,6 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
         content,
         pow_bits: powBits,
       });
-      setDraftId(draftId);
       onClose();
     } catch (err) {
       setError(String(err));
@@ -196,12 +215,33 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
     }
   };
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        requestClose();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (!submitting && !savingDraft) {
+          handleSaveDraftClick();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [requestClose, submitting, savingDraft, title, slug, summary, topicsRaw, language, content, references, powBits]);
+
   return (
     <div
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Compose publication"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) requestClose();
+      }}
     >
       <div className="composer-sheet">
         <div className="composer-topbar">
@@ -243,8 +283,9 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
           <button
             type="button"
             className="btn btn-icon"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Close"
+            title="Close (Esc)"
           >
             <X size={18} />
           </button>
@@ -265,7 +306,49 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
                     <h1>{title || slug || "Untitled publication"}</h1>
                     {summary && <p className="article-summary">{summary}</p>}
                   </header>
-                  <SafeMarkdown source={content} references={references} />
+                  <SafeMarkdown
+                    source={content}
+                    references={references}
+                    onSelectReference={(refId) => {
+                      document
+                        .getElementById(`preview-ref-${refId}`)
+                        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    }}
+                  />
+                  {references.filter((r) => r.id.trim() || r.title.trim()).length > 0 && (
+                    <section className="references-section">
+                      <h3>
+                        References (
+                        {references.filter((r) => r.id.trim() || r.title.trim()).length})
+                      </h3>
+                      <ol className="ref-list">
+                        {references
+                          .filter((r) => r.id.trim() || r.title.trim())
+                          .map((r, idx) => (
+                            <li
+                              key={`${r.id}-${idx}`}
+                              id={`preview-ref-${r.id.trim()}`}
+                              className="ref-card"
+                            >
+                              <div className="ref-head">
+                                <code className="ref-id">[@{r.id.trim()}]</code>
+                                <strong>{r.title.trim() || "(untitled reference)"}</strong>
+                              </div>
+                              {r.url && isSafeHttpUrl(r.url) && (
+                                <a
+                                  href={r.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="ref-url"
+                                >
+                                  <ExternalLink size={13} /> {r.url}
+                                </a>
+                              )}
+                            </li>
+                          ))}
+                      </ol>
+                    </section>
+                  )}
                 </div>
               ) : (
                 <>

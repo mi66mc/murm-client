@@ -200,7 +200,7 @@ export const CleanupScheduleCard: React.FC<CleanupScheduleCardProps> = ({
               type="number"
               min={1}
               max={3650}
-              style={{ width: 84 }}
+              className="input-w-84"
               value={schedule.retention_days}
               onChange={(e) =>
                 setSchedule({
@@ -253,7 +253,7 @@ export const CleanupScheduleCard: React.FC<CleanupScheduleCardProps> = ({
       <label className="settings-row">
         <div>
           <strong>
-            <ShieldCheck size={14} style={{ verticalAlign: "-2px" }} /> Protect my own
+            <ShieldCheck size={14} className="icon-inline" /> Protect my own
             posts, starred favorites &amp; offline outbox
           </strong>
           <p className="muted-sm">

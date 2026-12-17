@@ -209,6 +209,21 @@
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+.field input:disabled,
+.field select:disabled,
+.field textarea:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  background: var(--surface-subtle);
+}
+
+.field-hint {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
 .form-actions {
   display: flex;
   align-items: center;
@@ -297,6 +312,32 @@
   justify-content: space-between;
   gap: 20px;
   cursor: pointer;
+}
+
+.settings-row.is-static {
+  cursor: default;
+}
+
+.settings-callout {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.settings-callout ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-callout strong {
+  color: var(--text);
 }
 
 .settings-row strong {
@@ -551,4 +592,36 @@
   margin: 6px 0 0;
   padding-left: 18px;
   font-size: 12px;
+}
+
+.mt-14 {
+  margin-top: 14px;
+}
+
+.m-0 {
+  margin: 0;
+}
+
+.pad-12 {
+  padding: 12px;
+}
+
+.pad-18 {
+  padding: 18px;
+}
+
+.self-start {
+  align-self: flex-start;
+}
+
+.w-full {
+  width: 100%;
+}
+
+.input-w-84 {
+  width: 84px;
+}
+
+.icon-inline {
+  vertical-align: -2px;
 }

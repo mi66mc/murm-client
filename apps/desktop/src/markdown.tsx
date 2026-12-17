@@ -1,7 +1,26 @@
-import React from "react";
-import { ShieldAlert, Copy } from "lucide-react";
+import React, { useState } from "react";
+import { ShieldAlert, Copy, Check } from "lucide-react";
 import { isSafeHttpUrl } from "./api";
 import type { PublicationReference } from "./types";
+
+const CopyUrlButton: React.FC<{ url: string }> = ({ url }) => {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn-inline"
+      onClick={() => {
+        navigator.clipboard?.writeText(url);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }}
+      title={url}
+    >
+      {copied ? <Check size={12} /> : <Copy size={12} />}{" "}
+      {copied ? "Copied" : "Copy URL"}
+    </button>
+  );
+};
 
 interface MarkdownRendererProps {
   source: string;
@@ -343,14 +362,7 @@ function renderInline(
           <span>
             External media blocked (MIP-09): <strong>{alt}</strong>
           </span>
-          <button
-            type="button"
-            className="btn-inline"
-            onClick={() => navigator.clipboard?.writeText(url)}
-            title={url}
-          >
-            <Copy size={12} /> Copy URL
-          </button>
+          <CopyUrlButton url={url} />
         </span>
       );
     } else if (match[3] !== undefined && match[4] !== undefined) {

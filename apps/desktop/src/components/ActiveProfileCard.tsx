@@ -17,12 +17,14 @@ import { Identicon } from "./Identicon";
 interface ActiveProfileCardProps {
   identity: IdentityStatus;
   onRefresh: () => Promise<void>;
+  onGoCreateProfile?: () => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
 export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
   identity,
   onRefresh,
+  onGoCreateProfile,
   onNotify,
 }) => {
   const [unlockPass, setUnlockPass] = useState("");
@@ -212,10 +214,23 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
           </div>
         </div>
       ) : (
-        <p className="muted-sm">
-          No signing profile configured yet. Create a new Ed25519 profile below or import
-          an existing private seed.
-        </p>
+        <div className="empty-state">
+          <KeyRound size={28} />
+          <h3>No signing profile configured</h3>
+          <p>
+            Create a new local Ed25519 signing profile or import an existing 64-char hex
+            private seed to publish articles, comments, and profile metadata.
+          </p>
+          {onGoCreateProfile && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={onGoCreateProfile}
+            >
+              Create or Import Profile
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

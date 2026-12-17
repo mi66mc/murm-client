@@ -74,6 +74,7 @@ export function useMurmApp() {
   const [authorProfiles, setAuthorProfiles] = useState<Record<string, AuthorProfile>>({});
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [showAllMyProfiles, setShowAllMyProfiles] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilterState>(
@@ -121,6 +122,11 @@ export function useMurmApp() {
     }
   }, [theme]);
 
+  useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedSearch(searchQuery.trim()), 180);
+    return () => window.clearTimeout(t);
+  }, [searchQuery]);
+
   const starredSet = useMemo(() => {
     const s = new Set<string>();
     for (const k of starredKeys) {
@@ -145,6 +151,7 @@ export function useMurmApp() {
           : [];
 
       const feedPageLimit = appliedLocalLimit ?? LOCAL_PAGE_SIZE;
+      const searchParam = debouncedSearch || undefined;
       const [feedPage, myPage, starredPage, starsList, draftList, queued, profilesMap, cacheStats] =
         await Promise.all([
           api.queryLocalPublicationsPage({
@@ -152,6 +159,7 @@ export function useMurmApp() {
             view: appliedLocalView,
             limit: feedPageLimit,
             offset: 0,
+            search_text: searchParam,
           }),
           mySigners.length > 0
             ? api.queryLocalPublicationsPage({
@@ -159,6 +167,7 @@ export function useMurmApp() {
                 view: "current",
                 limit: LOCAL_PAGE_SIZE,
                 offset: 0,
+                search_text: searchParam,
               })
             : Promise.resolve({ items: [], total: 0, has_more: false }),
           api.queryLocalPublicationsPage({
@@ -167,6 +176,7 @@ export function useMurmApp() {
             starred_by_profile: "__active__",
             limit: LOCAL_PAGE_SIZE,
             offset: 0,
+            search_text: searchParam,
           }),
           api.listStarredKeys(),
           api.listDrafts(),
@@ -190,7 +200,7 @@ export function useMurmApp() {
       setAuthorProfiles(profilesMap);
       setCachedCount(cacheStats.total_events);
     },
-    [appliedLocalFilters, appliedLocalView, appliedLocalLimit, showAllMyProfiles]
+    [appliedLocalFilters, appliedLocalView, appliedLocalLimit, showAllMyProfiles, debouncedSearch]
   );
 
   const loadAll = useCallback(async () => {
@@ -269,6 +279,7 @@ export function useMurmApp() {
     setLoadingMoreLocal(true);
     try {
       const activeId = identityRef.current;
+      const searchParam = debouncedSearch || undefined;
       if (section === "feed") {
         const feedFilters: ProtocolFilter[] =
           appliedLocalFilters.length > 0
@@ -279,6 +290,7 @@ export function useMurmApp() {
           view: appliedLocalView,
           limit: appliedLocalLimit ?? LOCAL_PAGE_SIZE,
           offset: feedItems.length,
+          search_text: searchParam,
         });
         setFeedItems((prev) => [...prev, ...page.items]);
         setFeedTotal(page.total);
@@ -295,6 +307,7 @@ export function useMurmApp() {
           view: "current",
           limit: LOCAL_PAGE_SIZE,
           offset: myItems.length,
+          search_text: searchParam,
         });
         setMyItems((prev) => [...prev, ...page.items]);
         setMyTotal(page.total);
@@ -306,6 +319,7 @@ export function useMurmApp() {
           starred_by_profile: "__active__",
           limit: LOCAL_PAGE_SIZE,
           offset: starredItems.length,
+          search_text: searchParam,
         });
         setStarredItems((prev) => [...prev, ...page.items]);
         setStarredTotal(page.total);
@@ -574,6 +588,10 @@ export function useMurmApp() {
     }
     try {
       const result = await api.withdrawPublication(publication, false);
+      if (directReaderItem?.current.publication === publication) {
+        const refreshed = await api.getLocalPublicationById(result.event_id);
+        setDirectReaderItem(refreshed);
+      }
       await loadCollections();
       notify(
         result.queued_offline

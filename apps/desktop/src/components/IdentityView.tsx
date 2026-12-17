@@ -133,6 +133,11 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
     }
   };
 
+  const goCreateProfile = () => {
+    setSubTab("profiles");
+    setTimeout(() => newLabelInputRef.current?.focus(), 40);
+  };
+
   return (
     <div className="single-pane">
       <div className="pane-header">
@@ -146,10 +151,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          onClick={() => {
-            setSubTab("profiles");
-            setTimeout(() => newLabelInputRef.current?.focus(), 40);
-          }}
+          onClick={goCreateProfile}
         >
           <Plus size={14} /> New / Import Profile
         </button>
@@ -200,6 +202,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
           <ActiveProfileCard
             identity={identity}
             onRefresh={onRefresh}
+            onGoCreateProfile={goCreateProfile}
             onNotify={onNotify}
           />
           <PublicProfileCard
@@ -301,6 +304,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
         <DelegationCard
           identity={identity}
           onRefresh={onRefresh}
+          onGoCreateProfile={goCreateProfile}
           onNotify={onNotify}
         />
       )}
@@ -315,7 +319,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
             <code>.murm</code> file for USB, Bluetooth, or sneaker-net transfer, or import
             and cryptographically verify events received offline.
           </p>
-          <div className="form-actions" style={{ marginTop: 14 }}>
+          <div className="form-actions mt-14">
             <button
               type="button"
               className="btn btn-secondary"
@@ -340,7 +344,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
           </div>
 
           {bundleReport && (
-            <div className="banner banner-info" style={{ marginTop: 14 }}>
+            <div className="banner banner-info mt-14">
               <div>
                 <strong>
                   Imported {bundleReport.imported_new} new events (

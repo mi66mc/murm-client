@@ -52,11 +52,11 @@ export const MobileTabBar: React.FC<MobileTabBarProps> = ({
       </button>
       <button
         type="button"
-        className={tab === "identity" || tab === "settings" ? "is-active" : ""}
-        onClick={() => onSelectTab(tab === "identity" ? "settings" : "identity")}
+        className={tab === "identity" ? "is-active" : ""}
+        onClick={() => onSelectTab("identity")}
       >
         <KeyRound size={19} />
-        <span>Account</span>
+        <span>Identity</span>
       </button>
     </nav>
   );

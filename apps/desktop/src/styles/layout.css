@@ -14,7 +14,7 @@
   justify-content: space-between;
   gap: 8px;
   height: 46px;
-  padding: 0 0 0 16px;
+  padding: 0 14px 0 16px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -23,16 +23,23 @@
 
 .topnav-drag-spacer {
   flex: 1;
-  min-width: 24px;
+  min-width: 16px;
   height: 100%;
 }
 
-.topnav-left,
-.topnav-right {
+.topnav-left {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+  height: 100%;
+}
+
+.topnav-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
   height: 100%;
 }
 
@@ -216,12 +223,25 @@
   background: var(--surface-subtle);
 }
 
+.topnav-profile-btn.is-empty {
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
+.topnav-profile-lock {
+  display: inline-flex;
+  align-items: center;
+  color: var(--warn);
+}
+
 /* Frameless window controls (Windows / Linux desktop) */
 .win-controls {
   display: flex;
   align-items: stretch;
+  flex-shrink: 0;
   height: 100%;
-  margin-left: 6px;
+  margin-left: 4px;
+  margin-right: -14px;
   border-left: 1px solid var(--border);
 }
 

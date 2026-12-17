@@ -217,8 +217,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
           {comments.length > visibleCount && (
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ alignSelf: "flex-start" }}
+              className="btn btn-secondary btn-sm self-start"
               onClick={() => setVisibleCount((v) => v + 25)}
             >
               Show more comments ({visibleCount} / {comments.length})

@@ -3,9 +3,11 @@ import {
   CalendarClock,
   ExternalLink,
   HardDrive,
+  RotateCcw,
   Search,
   ShieldCheck,
   Trash2,
+  X,
 } from "lucide-react";
 import { api, formatBytes, formatUnixTime, shortHex } from "../api";
 import type {
@@ -78,7 +80,32 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
   const [beforeDate, setBeforeDate] = useState("");
   const [signerFilter, setSignerFilter] = useState("");
   const [searchText, setSearchText] = useState("");
+  const [debouncedSigner, setDebouncedSigner] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [protectOwn, setProtectOwn] = useState(true);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedSigner(signerFilter.trim());
+      setDebouncedSearch(searchText.trim());
+    }, 180);
+    return () => window.clearTimeout(t);
+  }, [signerFilter, searchText]);
+
+  const hasActiveFilters =
+    selectedKinds.length > 0 ||
+    agePreset !== "all" ||
+    searchText.trim().length > 0 ||
+    signerFilter.trim().length > 0;
+
+  const handleResetFilters = () => {
+    setSelectedKinds([]);
+    setAgePreset("all");
+    setAfterDate("");
+    setBeforeDate("");
+    setSignerFilter("");
+    setSearchText("");
+  };
 
   const baseFilter = useMemo<Omit<CacheFilter, "limit" | "offset">>(() => {
     const now = Math.floor(Date.now() / 1000);
@@ -98,8 +125,8 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
       date_field: dateField,
       before_ts: beforeTs,
       after_ts: afterTs,
-      signer: signerFilter.trim() || null,
-      search_text: searchText.trim() || null,
+      signer: debouncedSigner || null,
+      search_text: debouncedSearch || null,
       protect_own_and_starred: protectOwn,
     };
   }, [
@@ -108,8 +135,8 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
     dateField,
     afterDate,
     beforeDate,
-    signerFilter,
-    searchText,
+    debouncedSigner,
+    debouncedSearch,
     protectOwn,
   ]);
 
@@ -294,14 +321,7 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
                     onClick={() => setSelectedKinds(chip.kinds)}
                   >
                     <span>{chip.label}</span>
-                    {stats && (
-                      <span
-                        className="chip-count"
-                        style={{ opacity: active ? 0.85 : 0.7, fontFamily: "var(--font-mono)", fontSize: 11 }}
-                      >
-                        {count}
-                      </span>
-                    )}
+                    {stats && <span className="chip-count">{count}</span>}
                   </button>
                 );
               })}
@@ -368,6 +388,16 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
                 />
+                {searchText && (
+                  <button
+                    type="button"
+                    className="search-clear-btn"
+                    aria-label="Clear search"
+                    onClick={() => setSearchText("")}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
               <input
                 type="text"
@@ -390,7 +420,16 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
               </label>
 
               <div className="header-btn-group">
-                <span className="muted-sm" style={{ margin: 0 }}>
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={handleResetFilters}
+                  >
+                    <RotateCcw size={13} /> Reset
+                  </button>
+                )}
+                <span className="muted-sm m-0">
                   Showing {items.length} of {totalMatched} ·{" "}
                   {formatBytes(totalMatchedBytes)}
                 </span>
@@ -407,7 +446,7 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
                 </button>
               </div>
             </div>
-            <p className="muted-sm" style={{ margin: 0 }}>
+            <p className="muted-sm m-0">
               Note: MIP-04 anti-rollback high-water marks and MIP-10 revocation records
               remain protected in SQLite even after clearing cached payloads.
             </p>
@@ -415,8 +454,8 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
 
           <div className="cache-list">
             {loading && items.length === 0 ? (
-              <div style={{ padding: 18 }}>
-                <p className="muted-sm">Loading local cache…</p>
+              <div className="pad-18">
+                <p className="muted-sm m-0">Loading local cache…</p>
               </div>
             ) : items.length === 0 ? (
               <div className="empty-state">
@@ -424,9 +463,29 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
                 <h3>No matching downloaded items</h3>
                 <p>
                   {protectOwn && stats && stats.total_events > 0
-                    ? "Your cached events are currently hidden by the protection toggle (own posts, starred items, or outbox). Uncheck it above to view all cached items."
-                    : "Try widening your date or kind filters."}
+                    ? "Your cached events are currently hidden by the protection toggle (own posts, starred items, or outbox)."
+                    : "Try widening or resetting your date, kind, or search filters."}
                 </p>
+                <div className="form-actions">
+                  {protectOwn && stats && stats.total_events > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setProtectOwn(false)}
+                    >
+                      Show protected items
+                    </button>
+                  )}
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={handleResetFilters}
+                    >
+                      <RotateCcw size={13} /> Reset filters
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <>
@@ -497,11 +556,10 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
                 })}
 
                 {hasMore && (
-                  <div style={{ padding: 12 }}>
+                  <div className="pad-12">
                     <button
                       type="button"
-                      className="btn btn-secondary load-more-btn"
-                      style={{ margin: 0, width: "100%" }}
+                      className="btn btn-secondary load-more-btn m-0 w-full"
                       disabled={loadingMore}
                       onClick={handleLoadMore}
                     >

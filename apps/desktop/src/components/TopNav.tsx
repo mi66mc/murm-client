@@ -2,6 +2,7 @@ import React from "react";
 import {
   HardDrive,
   KeyRound,
+  Lock,
   PenLine,
   Radio,
   Settings,
@@ -162,9 +163,27 @@ export const TopNav: React.FC<TopNavProps> = ({
         <span>{settings.tor_fail_closed ? "Tor" : "Direct"}</span>
       </button>
 
-      {identity.pubkey && (
+      <button
+        type="button"
+        className={`topnav-icon-btn mobile-only ${tab === "settings" ? "is-active" : ""}`}
+        onClick={() => onSelectTab("settings")}
+        aria-label="Settings"
+        title="Privacy, Tor & Settings"
+      >
+        <Settings size={15} />
+      </button>
+
+      {identity.pubkey ? (
         <div className="topnav-profile">
           <Identicon pubkey={identity.pubkey} size={22} />
+          {!identity.unlocked && (
+            <span
+              className="topnav-profile-lock"
+              title="Active profile is locked — open Identity to unlock"
+            >
+              <Lock size={12} />
+            </span>
+          )}
           {identity.profiles.length > 1 ? (
             <select
               className="topnav-profile-select"
@@ -188,6 +207,17 @@ export const TopNav: React.FC<TopNavProps> = ({
               {identity.label || shortHex(identity.pubkey, 4, 4)}
             </button>
           )}
+        </div>
+      ) : (
+        <div className="topnav-profile">
+          <button
+            type="button"
+            className="topnav-profile-btn is-empty"
+            onClick={() => onSelectTab("identity")}
+            title="Create or import an Ed25519 signing profile"
+          >
+            No Profile
+          </button>
         </div>
       )}
 

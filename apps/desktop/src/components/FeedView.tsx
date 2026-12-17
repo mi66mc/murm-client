@@ -142,8 +142,21 @@ export const FeedView: React.FC<FeedViewProps> = ({
     [outbox]
   );
 
+  const trimmedSearch = searchQuery.trim();
+  const filteredDrafts = React.useMemo(() => {
+    const q = trimmedSearch.toLowerCase();
+    if (!q) return drafts;
+    return drafts.filter(
+      (d) =>
+        d.publication.toLowerCase().includes(q) ||
+        (d.title ?? "").toLowerCase().includes(q) ||
+        (d.summary ?? "").toLowerCase().includes(q) ||
+        d.content.toLowerCase().includes(q)
+    );
+  }, [drafts, trimmedSearch]);
+
   const filtered = React.useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = trimmedSearch.toLowerCase();
     if (!q) return items;
     return items.filter((item) => {
       const p = item.current;
@@ -156,7 +169,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
         (p.content ?? "").toLowerCase().includes(q)
       );
     });
-  }, [items, searchQuery]);
+  }, [items, trimmedSearch]);
 
   const selectedItem =
     directReaderItem ??
@@ -309,6 +322,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 value={searchQuery}
                 onChange={(e) => onSearchQuery(e.target.value)}
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="search-clear-btn"
+                  aria-label="Clear search"
+                  onClick={() => onSearchQuery("")}
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
 
             {section === "feed" && (
@@ -370,18 +393,36 @@ export const FeedView: React.FC<FeedViewProps> = ({
         <div className="feed-cards">
           {section === "mine" && (
             <DraftsSection
-              drafts={drafts}
+              drafts={filteredDrafts}
               onEditDraft={onEditDraft}
               onDeleteDraft={onDeleteDraft}
             />
           )}
 
-          {section === "mine" && drafts.length > 0 && filtered.length > 0 && (
-            <div className="sublist-label">Signed Publications ({filtered.length})</div>
+          {section === "mine" && filteredDrafts.length > 0 && filtered.length > 0 && (
+            <div className="sublist-label">
+              Signed Publications ({filtered.length}
+              {hasMoreLocalPages ? ` of ${localTotalCount}` : ""})
+            </div>
           )}
 
           {filtered.length === 0 ? (
-            section === "mine" && drafts.length > 0 ? null : (
+            section === "mine" && filteredDrafts.length > 0 ? null : trimmedSearch ? (
+              <div className="empty-state">
+                <Search size={30} />
+                <h3>No matches for &ldquo;{trimmedSearch}&rdquo;</h3>
+                <p>
+                  No publications in {sectionTitle} matched your search query.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => onSearchQuery("")}
+                >
+                  <X size={13} /> Clear search
+                </button>
+              </div>
+            ) : (
               <div className="empty-state">
                 {section === "starred" ? <Star size={32} /> : <FileText size={32} />}
                 <h3>

@@ -45,7 +45,21 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
   const [selectedId, setSelectedId] = useState<string>(item.current.event_id);
   const [showRaw, setShowRaw] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+  const [copiedAuthor, setCopiedAuthor] = useState(false);
   const [highlightedRef, setHighlightedRef] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!onBack) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const tag = (document.activeElement?.tagName ?? "").toUpperCase();
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      e.preventDefault();
+      onBack();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onBack]);
 
   useEffect(() => {
     setSelectedId(item.current.event_id);
@@ -79,6 +93,12 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
     navigator.clipboard?.writeText(activePub.event_id);
     setCopiedId(true);
     setTimeout(() => setCopiedId(false), 1600);
+  };
+
+  const handleCopyAuthor = () => {
+    navigator.clipboard?.writeText(authorKey);
+    setCopiedAuthor(true);
+    setTimeout(() => setCopiedAuthor(false), 1600);
   };
 
   const handleJumpToRef = (refId: string) => {
@@ -238,9 +258,15 @@ export const ArticleReader: React.FC<ArticleReaderProps> = ({
                       </span>
                     )}
                   </div>
-                  <code className="article-author-key" title={authorKey}>
-                    {shortHex(authorKey, 12, 8)}
-                  </code>
+                  <button
+                    type="button"
+                    className="article-author-key-btn"
+                    onClick={handleCopyAuthor}
+                    title={`Copy full author public key: ${authorKey}`}
+                  >
+                    <span>{shortHex(authorKey, 12, 8)}</span>
+                    {copiedAuthor ? <Check size={11} /> : <Copy size={11} />}
+                  </button>
                 </div>
               </div>
               <span className="muted-sm">{formatUnixTime(activePub.created_at)}</span>

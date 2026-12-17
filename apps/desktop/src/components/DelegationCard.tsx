@@ -6,6 +6,7 @@ import type { DelegationsOverview, IdentityStatus } from "../types";
 interface DelegationCardProps {
   identity: IdentityStatus;
   onRefresh: () => Promise<void>;
+  onGoCreateProfile?: () => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
@@ -19,6 +20,7 @@ const DELEGATABLE_KINDS = [
 export const DelegationCard: React.FC<DelegationCardProps> = ({
   identity,
   onRefresh,
+  onGoCreateProfile,
   onNotify,
 }) => {
   const [overview, setOverview] = useState<DelegationsOverview | null>(null);
@@ -44,7 +46,27 @@ export const DelegationCard: React.FC<DelegationCardProps> = ({
     loadState();
   }, [loadState]);
 
-  if (!identity.pubkey) return null;
+  if (!identity.pubkey) {
+    return (
+      <div className="card empty-state">
+        <ShieldCheck size={28} />
+        <h3>No active signing profile</h3>
+        <p>
+          Create or unlock a master Ed25519 profile first to issue MIP-10 device
+          delegations (<code>kind: 6</code>) or revocations (<code>kind: 7</code>).
+        </p>
+        {onGoCreateProfile && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={onGoCreateProfile}
+          >
+            Create or Import Profile
+          </button>
+        )}
+      </div>
+    );
+  }
 
   const toggleKind = (k: number) => {
     setAllowedKinds((prev) =>
