@@ -38,7 +38,7 @@ export interface RelayConfig {
 export interface RelayInfo {
   protocol: string;
   versions: number[];
-  relay_pubkey?: string | null;
+  relay_signer?: string | null;
   profiles: string[];
   accepted_kinds: number[];
   validated_kinds: number[];
@@ -309,7 +309,7 @@ export interface AnnouncedTransport {
 
 export interface RelayAnnouncement {
   event_id: string;
-  relay_pubkey: string;
+  relay_signer: string;
   created_at: number;
   revision: number;
   status: "published" | "withdrawn";

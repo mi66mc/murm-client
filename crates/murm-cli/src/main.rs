@@ -30,12 +30,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Generate a new Ed25519 profile and set it as active
+    /// Generate a new ML-DSA-65 (FIPS 204) profile and set it as active
     Keygen {
         #[arg(long, default_value = "default")]
         label: String,
     },
-    /// Import a 64-char hex Ed25519 seed as a profile and set it as active
+    /// Import a 64-char hex ML-DSA-65 seed as a profile and set it as active
     ImportKey {
         seed_hex: String,
         #[arg(long, default_value = "imported")]
@@ -224,15 +224,15 @@ async fn run() -> Result<(), CoreError> {
             let key = IdentityKey::generate();
             let ks = save_profile(&data_dir, &key, label, cli.passphrase.as_deref())?;
             store.set_active_pubkey(Some(&ks.pubkey))?;
-            println!("generated profile '{}' (active)", ks.label);
-            println!("public key (signer): {}", ks.pubkey);
+            println!("generated ML-DSA-65 profile '{}' (active)", ks.label);
+            println!("signer fingerprint: {}", ks.pubkey);
         }
         Commands::ImportKey { seed_hex, label } => {
             let key = IdentityKey::from_seed_hex(&seed_hex)?;
             let ks = save_profile(&data_dir, &key, label, cli.passphrase.as_deref())?;
             store.set_active_pubkey(Some(&ks.pubkey))?;
-            println!("imported profile '{}' (active)", ks.label);
-            println!("public key (signer): {}", ks.pubkey);
+            println!("imported ML-DSA-65 profile '{}' (active)", ks.label);
+            println!("signer fingerprint: {}", ks.pubkey);
         }
         Commands::Profiles => {
             let profiles = list_profiles(&data_dir)?;
@@ -273,7 +273,8 @@ async fn run() -> Result<(), CoreError> {
             let pubkey = handlers::resolve_active_pubkey(&data_dir, &store)?;
             let (key, ks) = load_profile(&data_dir, &pubkey, cli.passphrase.as_deref())?;
             println!("label: {}", ks.label);
-            println!("public key (signer): {}", key.public_key_hex());
+            println!("algorithm: ML-DSA-65 (FIPS 204)");
+            println!("signer fingerprint: {}", key.signer_hex());
             println!("encrypted: {}", ks.encrypted);
         }
         Commands::Relay { action } => match action {

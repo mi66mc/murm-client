@@ -653,7 +653,7 @@ mod tests {
             }
             .into_unsigned_event(key.public_key_hex(), created_at)
             .unwrap()
-            .sign(&key.signing_key())
+            .sign(&key)
             .unwrap()
         };
 

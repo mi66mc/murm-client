@@ -41,7 +41,7 @@ pub struct AnnouncedTransport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RelayAnnouncement {
     pub event_id: String,
-    pub relay_pubkey: String,
+    pub relay_signer: String,
     pub created_at: i64,
     pub revision: i64,
     pub status: PublicationStatus,
@@ -297,7 +297,7 @@ pub fn parse_relay_announcement(event: &Event) -> Result<RelayAnnouncement, Core
 
     Ok(RelayAnnouncement {
         event_id: event.id.clone(),
-        relay_pubkey: event.signer.clone(),
+        relay_signer: event.signer.clone(),
         created_at: event.created_at,
         revision,
         status,
@@ -542,7 +542,7 @@ mod tests {
             header,
             content: JsonValue::Null,
         }
-        .sign(&key.signing_key())
+        .sign(&key)
         .unwrap();
         let parsed = parse_relay_announcement(&ev).unwrap();
         assert_eq!(parsed.transports.len(), 1);

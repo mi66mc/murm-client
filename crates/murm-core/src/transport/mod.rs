@@ -107,8 +107,8 @@ impl RelayClient {
             )));
         }
 
-        let relay_pubkey = obj
-            .get("relay_pubkey")
+        let relay_signer = obj
+            .get("relay_signer")
             .and_then(JsonValue::as_str)
             .filter(|pk| is_lower_hex(pk, 64))
             .map(ToString::to_string);
@@ -126,7 +126,7 @@ impl RelayClient {
         Ok(RelayInfo {
             protocol,
             versions: extract_int_array(obj.get("versions")),
-            relay_pubkey,
+            relay_signer,
             profiles: extract_str_array(obj.get("profiles")),
             accepted_kinds: extract_int_array(obj.get("accepted_kinds")),
             validated_kinds: extract_int_array(obj.get("validated_kinds")),

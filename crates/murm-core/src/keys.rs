@@ -6,16 +6,23 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use ed25519_dalek::SigningKey;
+use fips204::ml_dsa_65;
+use fips204::traits::{KeyGen, SerDes, Signer};
 use rand::RngCore;
 use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::error::CoreError;
-use crate::event::decode_hex_array;
+use crate::event::{
+    ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN, decode_hex_array, derive_signer_hex,
+    encode_base64url_nopad,
+};
 
-/// In-memory Ed25519 identity backed by a zeroizing 32-byte seed.
+/// Keystore algorithm identifier for NIST FIPS 204 ML-DSA-65 (Murm v1).
+pub const KEYSTORE_ALGORITHM: &str = "ml-dsa-65";
+
+/// In-memory NIST FIPS 204 ML-DSA-65 identity backed by a zeroizing 32-byte seed `ξ`.
 #[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct IdentityKey {
     seed: [u8; 32],
@@ -33,6 +40,8 @@ pub struct IdentityInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KeystoreFile {
     pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub algorithm: Option<String>,
     pub label: String,
     pub pubkey: String,
     pub encrypted: bool,
@@ -47,14 +56,14 @@ pub struct KeystoreFile {
 }
 
 impl IdentityKey {
-    /// Generates a fresh cryptographically secure Ed25519 signing key.
+    /// Generates a fresh cryptographically secure 32-byte ML-DSA-65 seed `ξ`.
     pub fn generate() -> Self {
         let mut seed = [0u8; 32];
         OsRng.fill_bytes(&mut seed);
         Self { seed }
     }
 
-    /// Loads an identity from a 64-character hex seed.
+    /// Loads an identity from a 64-character hex seed (`ξ`).
     pub fn from_seed_hex(seed_hex: &str) -> Result<Self, CoreError> {
         let trimmed = seed_hex.trim();
         let seed = decode_hex_array::<32>(trimmed)
@@ -66,14 +75,46 @@ impl IdentityKey {
         Self { seed }
     }
 
-    /// Returns the `ed25519-dalek` signing key.
-    pub fn signing_key(&self) -> SigningKey {
-        SigningKey::from_bytes(&self.seed)
+    /// Derives the NIST FIPS 204 ML-DSA-65 `(PublicKey, PrivateKey)` pair via `ML-DSA.KeyGen_internal(seed)`.
+    pub fn keypair(&self) -> (ml_dsa_65::PublicKey, ml_dsa_65::PrivateKey) {
+        ml_dsa_65::KG::keygen_from_seed(&self.seed)
     }
 
-    /// Returns the 64-character lowercase hex Ed25519 public key (`signer`).
+    /// Returns the raw 1,952-byte FIPS 204 ML-DSA-65 public key.
+    pub fn raw_public_key(&self) -> [u8; ML_DSA_65_PK_LEN] {
+        let (pk, _sk) = self.keypair();
+        pk.into_bytes()
+    }
+
+    /// Returns the canonical unpadded base64url ML-DSA-65 `public_key` (2,603 characters).
+    pub fn public_key_b64(&self) -> String {
+        encode_base64url_nopad(&self.raw_public_key())
+    }
+
+    /// Returns the 64-character lowercase hex `signer` fingerprint:
+    /// `SHA256("murm-signer-v1\0" || raw_public_key)`.
+    pub fn signer_hex(&self) -> String {
+        derive_signer_hex(&self.raw_public_key())
+    }
+
+    /// Alias for `signer_hex()` — returns the 64-character lowercase hex signer fingerprint.
     pub fn public_key_hex(&self) -> String {
-        hex::encode(self.signing_key().verifying_key().to_bytes())
+        self.signer_hex()
+    }
+
+    /// Signs `message` using hedged (randomized) pure FIPS 204 ML-DSA-65 with empty context `ctx = ""`.
+    pub fn sign_hedged(&self, message: &[u8]) -> Result<[u8; ML_DSA_65_SIG_LEN], CoreError> {
+        let (_pk, sk) = self.keypair();
+        sk.try_sign(message, &[])
+            .map_err(|e| CoreError::InvalidSignature(format!("ML-DSA-65 sign failed: {e}")))
+    }
+
+    /// Signs `message` using deterministic pure FIPS 204 ML-DSA-65 (`rnd = 0^32`, `ctx = ""`).
+    /// Intended for reproducible protocol test vectors.
+    pub fn sign_deterministic(&self, message: &[u8]) -> Result<[u8; ML_DSA_65_SIG_LEN], CoreError> {
+        let (_pk, sk) = self.keypair();
+        sk.try_sign_with_seed(&[0u8; 32], message, &[])
+            .map_err(|e| CoreError::InvalidSignature(format!("ML-DSA-65 sign failed: {e}")))
     }
 
     /// Exports the raw 64-character lowercase hex seed for user backup.
@@ -110,6 +151,7 @@ impl IdentityKey {
 
                 Ok(KeystoreFile {
                     version: 1,
+                    algorithm: Some(KEYSTORE_ALGORITHM.to_string()),
                     label,
                     pubkey,
                     encrypted: true,
@@ -121,6 +163,7 @@ impl IdentityKey {
             }
             _ => Ok(KeystoreFile {
                 version: 1,
+                algorithm: Some(KEYSTORE_ALGORITHM.to_string()),
                 label,
                 pubkey,
                 encrypted: false,
@@ -207,9 +250,14 @@ impl IdentityKey {
             Self::from_seed_hex(seed_hex)?
         };
 
-        if key.public_key_hex() != file.pubkey {
+        if key.signer_hex() != file.pubkey {
+            if file.algorithm.as_deref() != Some(KEYSTORE_ALGORITHM) {
+                return Err(CoreError::KeyStore(
+                    "legacy Ed25519 keystore is incompatible with Murm v1 ML-DSA-65 (create a new ML-DSA-65 profile or re-import your 32-byte seed)".to_string(),
+                ));
+            }
             return Err(CoreError::KeyStore(
-                "keystore public key mismatch".to_string(),
+                "keystore signer fingerprint mismatch".to_string(),
             ));
         }
         Ok(key)

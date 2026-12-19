@@ -161,7 +161,7 @@ pub async fn publish_user_relay_list(
     .map_err(|e| e.to_string())?;
 
     let event = unsigned
-        .sign(&key.signing_key())
+        .sign(&key)
         .map_err(|e| e.to_string())?;
 
     {
@@ -252,7 +252,7 @@ pub async fn publish_delegation(
     .map_err(|e| e.to_string())?;
 
     let event = unsigned
-        .sign(&key.signing_key())
+        .sign(&key)
         .map_err(|e| e.to_string())?;
 
     {
@@ -309,7 +309,7 @@ pub async fn publish_revocation(
     .map_err(|e| e.to_string())?;
 
     let event = unsigned
-        .sign(&key.signing_key())
+        .sign(&key)
         .map_err(|e| e.to_string())?;
 
     {

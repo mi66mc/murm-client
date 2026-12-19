@@ -263,7 +263,7 @@ pub async fn publish_publication(
     };
 
     let event = final_unsigned
-        .sign(&key.signing_key())
+        .sign(&key)
         .map_err(|e| e.to_string())?;
 
     {
@@ -331,7 +331,7 @@ pub async fn withdraw_publication(
     .map_err(|e| e.to_string())?;
 
     let event = unsigned
-        .sign(&key.signing_key())
+        .sign(&key)
         .map_err(|e| e.to_string())?;
 
     {

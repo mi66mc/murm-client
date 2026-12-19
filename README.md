@@ -2,7 +2,7 @@
 
 **Local-first, privacy-hardened client for the [Murm protocol](https://github.com/mi66mc/mips) (`MIP-01` through `MIP-11`).**
 
-Built as a modular Rust workspace (`murm-core` + `murm-cli` + responsive **Tauri v2** desktop & mobile-ready application) with zero external network requests from the UI layer, local Ed25519 multi-profile key custody, SQLite caching, offline `.murm` bundles, and fail-closed Tor SOCKS5 routing.
+Built as a modular Rust workspace (`murm-core` + `murm-cli` + responsive **Tauri v2** desktop & mobile-ready application) with zero external network requests from the UI layer, local post-quantum **ML-DSA-65 (NIST FIPS 204)** multi-profile key custody, SQLite caching, offline `.murm` bundles, and fail-closed Tor SOCKS5 routing.
 
 ---
 
@@ -10,12 +10,12 @@ Built as a modular Rust workspace (`murm-core` + `murm-cli` + responsive **Tauri
 
 - **Strict Protocol Compliance (`MIP-01` – `MIP-04`)**
   - Custom strict JSON parser rejecting duplicate object keys at any depth, floating-point numbers, lone UTF-16 surrogates, and out-of-range integers outside `-(2^53 - 1) ..= (2^53 - 1)` without lossy floating-point conversion.
-  - Exact RFC 8785 **JCS UTF-16** canonicalization, SHA-256 event ID computation, and RFC 8032 **Ed25519** signing/verification with `"murm-event-v1\0"` domain separation.
+  - Exact RFC 8785 **JCS UTF-16** canonicalization, SHA-256 event ID computation, 9-field MIP-01 envelope (`public_key` 1,952 B / 2,603 base64url chars, `signature` 3,309 B / 4,412 base64url chars), compact 64-hex `signer` fingerprint (`SHA256("murm-signer-v1\0" || raw_public_key)`), and pure **NIST FIPS 204 ML-DSA-65** (`ctx = ""`) hedged signing & constant-time verification with `"murm-event-v1\0"` domain separation.
   - Full `kind: 1` publication support: stable slugs, immutable complete revisions, structured `header.references`, withdrawals (`status: "withdrawn"`, `content: null`), restoration, deterministic `view: current` conflict resolution, and local anti-rollback high-water state.
 - **Permissionless Proof-of-Work (`MIP-02`, `MIP-03`)**
   - Multi-threaded native Rust miner for both **event-bound `header.pow`** and **submission-bound `Murm-Pow`** (`"murm-pow-v1\0"`), automatically handling `422 pow_required` relay challenges off the UI thread.
 - **Multi-Profile Local Key Custody (`MIP-08`)**
-  - Store and switch between multiple independent Ed25519 signing identities (`identities/<pubkey>.json`).
+  - Store and switch between multiple independent ML-DSA-65 (FIPS 204) signing identities derived from 32-byte seeds (`identities/<signer>.json`).
   - Optional passphrase encryption on disk using **Argon2id + XChaCha20-Poly1305** with zeroizing in-memory key storage (`zeroize`), independent per-profile lock/unlock, and explicit separation between public `signer` IDs and secret backup seeds.
 - **Anti-Censorship, Relay Discovery & Fail-Closed Privacy (`MIP-06`, `MIP-09`)**
   - Supports clearnet **HTTPS**, disposable **`stealth-https`** capability-path bridges (preserving secret prefixes on requests while redacting them in logs/UI), and Tor v3 **`.onion`** core relays.
@@ -44,13 +44,13 @@ murm-client/
 │   ├── murm-core/                    # Reusable pure-Rust protocol SDK
 │   │   ├── src/
 │   │   │   ├── json/                 # Strict MIP-01 JSON parser, safe-int number parser & JCS UTF-16
-│   │   │   ├── event.rs              # MIP-01 envelope & MIP-02 SHA-256 / Ed25519 signing
+│   │   │   ├── event.rs              # MIP-01 9-field envelope & MIP-02 SHA-256 / ML-DSA-65 (FIPS 204) signing
 │   │   │   ├── pow.rs                # Multi-threaded event-bound & submission-bound PoW miner
 │   │   │   ├── publication/          # MIP-04 kind:1 models, reference validation & view:current
 │   │   │   ├── social.rs             # MIP-11 kind:0 profiles & kind:2 threaded comments
 │   │   │   ├── discovery.rs          # MIP-06 kind:4 relay announcements & kind:5 user relay lists
 │   │   │   ├── delegation.rs         # MIP-10 kind:6/7 delegation grants, revocations & resolver
-│   │   │   ├── keys.rs               # Multi-profile Ed25519 keystore (Argon2id + XChaCha20-Poly1305)
+│   │   │   ├── keys.rs               # Multi-profile ML-DSA-65 keystore (Argon2id + XChaCha20-Poly1305)
 │   │   │   ├── store/                # SQLite schema, events, relays/outbox, per-profile stars/drafts, MIP-03/04/10/11 queries
 │   │   │   ├── transport/            # MIP-03/06 HTTP client (/info, /relays, /events/*), stealth-https & fail-closed SOCKS5/.onion
 │   │   │   └── bundle.rs             # MIP-06 streaming .murm NDJSON import/export
@@ -92,7 +92,7 @@ npm run tauri dev
 ```
 
 Inside the app:
-1. Open **Identity & .murm** to create (or import) one or more Ed25519 signing profiles.
+1. Open **Identity** to create (or import) one or more ML-DSA-65 (FIPS 204) signing profiles.
 2. Open **Relays** to add a local `murm-relay` (e.g. `http://127.0.0.1:8080`), a `stealth-https` bridge, or a `.onion` core relay, and inspect `/info`.
 3. Open **Privacy & Settings** to enable **Tor Fail-Closed Mode**, tune PoW limits, or configure timestamp coarsening.
 4. Click **New Publication** to draft, preview, sign, and publish (or save offline and export as a `.murm` bundle).
@@ -123,7 +123,7 @@ cargo run -p murm-cli -- publish hello-murm \
   --title "Hello Murm" \
   --topics intro,murm \
   --language en \
-  --body "# Hello\n\nSigned locally with Ed25519."
+  --body "# Hello\n\nSigned locally with ML-DSA-65 (FIPS 204)."
 
 cargo run -p murm-cli -- withdraw hello-murm
 
@@ -132,8 +132,8 @@ cargo run -p murm-cli -- comment add --reply-to <event_id> --body "Great notes."
 cargo run -p murm-cli -- comment list <event_id>
 
 # Grant or revoke a MIP-10 kind:6/7 device delegation
-cargo run -p murm-cli -- delegate grant <device_pubkey_hex> --kinds 0,1,2,5 --no-withdraw
-cargo run -p murm-cli -- delegate revoke --delegate <device_pubkey_hex>
+cargo run -p murm-cli -- delegate grant <device_signer_hex> --kinds 0,1,2,5 --no-withdraw
+cargo run -p murm-cli -- delegate revoke --delegate <device_signer_hex>
 
 # Sync from all enabled relays and list local view:current cache
 cargo run -p murm-cli -- sync

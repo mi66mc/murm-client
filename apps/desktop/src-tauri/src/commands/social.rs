@@ -91,7 +91,7 @@ pub async fn publish_profile(
     .map_err(|e| e.to_string())?;
 
     let event = unsigned
-        .sign(&key.signing_key())
+        .sign(&key)
         .map_err(|e| e.to_string())?;
 
     {
@@ -153,7 +153,7 @@ pub async fn withdraw_profile(
     .map_err(|e| e.to_string())?;
 
     let event = unsigned
-        .sign(&key.signing_key())
+        .sign(&key)
         .map_err(|e| e.to_string())?;
 
     {
@@ -324,7 +324,7 @@ pub async fn publish_comment(
     .map_err(|e| e.to_string())?;
 
     let event = unsigned
-        .sign(&key.signing_key())
+        .sign(&key)
         .map_err(|e| e.to_string())?;
 
     {
@@ -388,7 +388,7 @@ pub async fn withdraw_comment(
     .map_err(|e| e.to_string())?;
 
     let event = unsigned
-        .sign(&key.signing_key())
+        .sign(&key)
         .map_err(|e| e.to_string())?;
 
     {

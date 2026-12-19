@@ -204,19 +204,35 @@ mod tests {
     use super::*;
     use crate::event::decode_hex_array;
 
-    /// Exact submission PoW test vector from MIP-02.
+    /// Exact ML-DSA-65 submission PoW test vector from MIP-02.
     #[test]
     fn mip02_submission_pow_vector() {
         let raw_id = decode_hex_array::<32>(
-            "945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791",
+            "347b26530c6c4e776f0f33c9dee99f9e06690125dd6fb829964c5304cb94ed23",
         )
         .unwrap();
-        let digest = submission_pow_hash("example-challenge-01", &raw_id, "7082");
+        let challenge = "example-challenge-01";
+        let nonce = "443931";
+
+        let mut input = Vec::new();
+        input.extend_from_slice(SUBMISSION_POW_DOMAIN);
+        input.extend_from_slice(challenge.as_bytes());
+        input.push(0);
+        input.extend_from_slice(&raw_id);
+        input.push(0);
+        input.extend_from_slice(nonce.as_bytes());
+        assert_eq!(input.len(), 72);
+        assert_eq!(
+            hex::encode(&input),
+            "6d75726d2d706f772d7631006578616d706c652d6368616c6c656e67652d303100347b26530c6c4e776f0f33c9dee99f9e06690125dd6fb829964c5304cb94ed2300343433393331"
+        );
+
+        let digest = submission_pow_hash(challenge, &raw_id, nonce);
         assert_eq!(
             hex::encode(digest),
-            "00005e940d48d31a69ea545f9b5d7d014405b279d8501255b090c56135836a87"
+            "0000844a2744a9ab591974695acde7b657efe41be94deaa3de30fb00fc148f30"
         );
-        assert_eq!(leading_zero_bits(&digest), 17);
+        assert_eq!(leading_zero_bits(&digest), 16);
     }
 
     #[test]

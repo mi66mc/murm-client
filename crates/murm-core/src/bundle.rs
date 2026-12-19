@@ -224,7 +224,7 @@ mod tests {
         }
         .into_unsigned_event(signer, 1710000100)
         .unwrap()
-        .sign(&key.signing_key())
+        .sign(&key)
         .unwrap();
 
         let mut raw = Vec::new();

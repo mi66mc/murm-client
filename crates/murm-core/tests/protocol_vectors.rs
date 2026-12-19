@@ -20,21 +20,21 @@ use murm_core::transport::RelayClient;
 #[test]
 fn mip01_mip02_strict_rejection_vectors() {
     // Nested duplicate key inside header must be rejected
-    let dup = br#"{"version":1,"id":"0000000000000000000000000000000000000000000000000000000000000000","signer":"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a","created_at":1710000000,"kind":1,"header":{"a":1,"a":2},"content":"x","signature":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}"#;
+    let dup = br#"{"version":1,"id":"0000000000000000000000000000000000000000000000000000000000000000","signer":"f0c4a8bd7a2ce8bd826bc0a0e511ef7f1587728a5309ca38b9c902a87ed89709","public_key":"AAAA","created_at":1710000000,"kind":1,"header":{"a":1,"a":2},"content":"x","signature":"AAAA"}"#;
     assert!(matches!(
         Event::from_strict_json_bytes(dup),
         Err(CoreError::InvalidJson(_))
     ));
 
     // Float in nested content must be rejected
-    let flt = br#"{"version":1,"id":"0000000000000000000000000000000000000000000000000000000000000000","signer":"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a","created_at":1710000000,"kind":1,"header":{},"content":{"price":12.5},"signature":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}"#;
+    let flt = br#"{"version":1,"id":"0000000000000000000000000000000000000000000000000000000000000000","signer":"f0c4a8bd7a2ce8bd826bc0a0e511ef7f1587728a5309ca38b9c902a87ed89709","public_key":"AAAA","created_at":1710000000,"kind":1,"header":{},"content":{"price":12.5},"signature":"AAAA"}"#;
     assert!(matches!(
         Event::from_strict_json_bytes(flt),
         Err(CoreError::InvalidJson(_))
     ));
 
     // Unsupported version must return UnsupportedVersion explicitly
-    let bad_ver = br#"{"version":2,"id":"0000000000000000000000000000000000000000000000000000000000000000","signer":"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a","created_at":1710000000,"kind":1,"header":{},"content":"hi","signature":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"}"#;
+    let bad_ver = br#"{"version":2,"id":"0000000000000000000000000000000000000000000000000000000000000000","signer":"f0c4a8bd7a2ce8bd826bc0a0e511ef7f1587728a5309ca38b9c902a87ed89709","public_key":"AAAA","created_at":1710000000,"kind":1,"header":{},"content":"hi","signature":"AAAA"}"#;
     assert!(matches!(
         Event::from_strict_json_bytes(bad_ver),
         Err(CoreError::UnsupportedVersion(2))
@@ -57,7 +57,7 @@ fn mip01_mip02_strict_rejection_vectors() {
     }
     .into_unsigned_event(signer, 1710000000)
     .unwrap()
-    .sign(&key.signing_key())
+    .sign(&key)
     .unwrap();
 
     let mut tampered = ev.clone();
@@ -105,7 +105,7 @@ fn mip04_withdrawal_does_not_resurrect_older_published_revision() {
     }
     .into_unsigned_event(signer.clone(), 1710000000)
     .unwrap()
-    .sign(&key.signing_key())
+    .sign(&key)
     .unwrap();
 
     let r2_withdrawn = PublicationDraft {
@@ -122,7 +122,7 @@ fn mip04_withdrawal_does_not_resurrect_older_published_revision() {
     }
     .into_unsigned_event(signer.clone(), 1710000100)
     .unwrap()
-    .sign(&key.signing_key())
+    .sign(&key)
     .unwrap();
 
     store.put_verified_event(&r1).unwrap();
@@ -158,7 +158,7 @@ fn mip04_withdrawal_does_not_resurrect_older_published_revision() {
     }
     .into_unsigned_event(signer, 1710000200)
     .unwrap()
-    .sign(&key.signing_key())
+    .sign(&key)
     .unwrap();
 
     store.put_verified_event(&r3_restored).unwrap();
@@ -199,7 +199,7 @@ fn mip02_pow_and_mip06_bundle_and_mip09_fail_closed() {
     };
 
     let mined = mine_event_pow(&unsigned, 8, Some(2)).unwrap();
-    let signed = mined.sign(&key.signing_key()).unwrap();
+    let signed = mined.sign(&key).unwrap();
     let raw_id = signed.raw_id().unwrap();
     assert!(leading_zero_bits(&raw_id) >= 8);
     assert_eq!(signed.event_pow().unwrap().unwrap().target_bits, 8);
@@ -253,7 +253,7 @@ fn mip11_profiles_and_comments_resolution_and_withdrawal() {
     }
     .into_unsigned_event(alice_pk.clone(), 1710000000)
     .unwrap()
-    .sign(&alice.signing_key())
+    .sign(&alice)
     .unwrap();
 
     let p2 = ProfileDraft {
@@ -272,7 +272,7 @@ fn mip11_profiles_and_comments_resolution_and_withdrawal() {
     }
     .into_unsigned_event(alice_pk.clone(), 1710000010)
     .unwrap()
-    .sign(&alice.signing_key())
+    .sign(&alice)
     .unwrap();
 
     store.put_verified_event(&p1).unwrap();
@@ -297,7 +297,7 @@ fn mip11_profiles_and_comments_resolution_and_withdrawal() {
     }
     .into_unsigned_event(bob_pk.clone(), 1710000020)
     .unwrap()
-    .sign(&bob.signing_key())
+    .sign(&bob)
     .unwrap();
 
     let c2 = CommentDraft {
@@ -312,7 +312,7 @@ fn mip11_profiles_and_comments_resolution_and_withdrawal() {
     }
     .into_unsigned_event(bob_pk.clone(), 1710000030)
     .unwrap()
-    .sign(&bob.signing_key())
+    .sign(&bob)
     .unwrap();
 
     let c2_wd = CommentDraft {
@@ -327,7 +327,7 @@ fn mip11_profiles_and_comments_resolution_and_withdrawal() {
     }
     .into_unsigned_event(bob_pk.clone(), 1710000040)
     .unwrap()
-    .sign(&bob.signing_key())
+    .sign(&bob)
     .unwrap();
 
     store.put_verified_event(&c1).unwrap();
@@ -365,7 +365,7 @@ fn mip06_relay_announcements_and_user_relay_list() {
         header,
         content: JsonValue::Object(content),
     }
-    .sign(&relay_key.signing_key())
+    .sign(&relay_key)
     .unwrap();
 
     store.put_verified_event(&ann_ev).unwrap();
@@ -388,7 +388,7 @@ fn mip06_relay_announcements_and_user_relay_list() {
     }
     .into_unsigned_event(user_pk.clone(), 1710000100)
     .unwrap()
-    .sign(&user.signing_key())
+    .sign(&user)
     .unwrap();
 
     store.put_verified_event(&list_ev).unwrap();
@@ -415,7 +415,7 @@ fn mip10_revocation_safe_precedence_defeats_max_safe_int_forgery() {
     }
     .into_unsigned_event(master_pk.clone(), 1710000000)
     .unwrap()
-    .sign(&master.signing_key())
+    .sign(&master)
     .unwrap();
 
     // 2. Master publishes rev 1
@@ -433,7 +433,7 @@ fn mip10_revocation_safe_precedence_defeats_max_safe_int_forgery() {
     }
     .into_unsigned_event(master_pk.clone(), 1710000010)
     .unwrap()
-    .sign(&master.signing_key())
+    .sign(&master)
     .unwrap();
 
     // 3. Compromised device tries to permanently lock the slug with MAX_SAFE_INT revision!
@@ -451,7 +451,7 @@ fn mip10_revocation_safe_precedence_defeats_max_safe_int_forgery() {
     }
     .into_unsigned_event(comp_pk.clone(), 1710000020)
     .unwrap()
-    .sign(&compromised.signing_key())
+    .sign(&compromised)
     .unwrap();
 
     store.put_verified_event(&grant_ev).unwrap();
@@ -473,7 +473,7 @@ fn mip10_revocation_safe_precedence_defeats_max_safe_int_forgery() {
     }
     .into_unsigned_event(master_pk.clone(), 1710000030)
     .unwrap()
-    .sign(&master.signing_key())
+    .sign(&master)
     .unwrap();
     store.put_verified_event(&rev_ev).unwrap();
 

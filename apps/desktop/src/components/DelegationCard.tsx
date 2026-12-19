@@ -52,7 +52,7 @@ export const DelegationCard: React.FC<DelegationCardProps> = ({
         <ShieldCheck size={28} />
         <h3>No active signing profile</h3>
         <p>
-          Create or unlock a master Ed25519 profile first to issue MIP-10 device
+          Create or unlock a master ML-DSA-65 profile first to issue MIP-10 device
           delegations (<code>kind: 6</code>) or revocations (<code>kind: 7</code>).
         </p>
         {onGoCreateProfile && (
@@ -149,13 +149,13 @@ export const DelegationCard: React.FC<DelegationCardProps> = ({
 
       <form onSubmit={handleGrant} className="delegation-form">
         <label className="field">
-          <span>Device Public Key (64 lowercase hex chars)</span>
+          <span>Device Signer Fingerprint (64 lowercase hex chars)</span>
           <input
             type="text"
             required
             value={delegatePubkey}
             onChange={(e) => setDelegatePubkey(e.target.value)}
-            placeholder="64-char Ed25519 public key of secondary device"
+            placeholder="64-char ML-DSA-65 signer fingerprint of secondary device"
           />
         </label>
 

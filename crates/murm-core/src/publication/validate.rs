@@ -272,16 +272,15 @@ fn optional_bounded_string(
 
 #[cfg(test)]
 mod tests {
-    use ed25519_dalek::SigningKey;
-
+    use crate::keys::IdentityKey;
     use crate::publication::{
         PublicationDraft, PublicationStatus, parse_publication, resolve_current_publications,
     };
 
     #[test]
     fn resolves_conflicts_and_withdrawals_deterministically() {
-        let key = SigningKey::from_bytes(&[7u8; 32]);
-        let signer = hex::encode(key.verifying_key().to_bytes());
+        let key = IdentityKey::from_seed_bytes([7u8; 32]);
+        let signer = key.signer_hex();
 
         let ev1 = PublicationDraft {
             publication: "doc-1".to_string(),

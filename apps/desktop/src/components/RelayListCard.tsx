@@ -123,7 +123,7 @@ export const RelayListCard: React.FC<RelayListCardProps> = ({
               <div key={ann.event_id} className="delegation-item">
                 <div>
                   <div className="relay-title-row">
-                    <strong>{ann.name || shortHex(ann.relay_pubkey, 10, 6)}</strong>
+                    <strong>{ann.name || shortHex(ann.relay_signer, 10, 6)}</strong>
                     <span className="mono-chip">r{ann.revision}</span>
                     {ann.profiles.map((p) => (
                       <span key={p} className="status-pill is-ok">
@@ -133,7 +133,7 @@ export const RelayListCard: React.FC<RelayListCardProps> = ({
                   </div>
                   {ann.description && <p className="muted-sm">{ann.description}</p>}
                   <div className="muted-sm">
-                    Relay key: <code>{shortHex(ann.relay_pubkey, 8, 6)}</code> · Expires{" "}
+                    Relay signer: <code>{shortHex(ann.relay_signer, 8, 6)}</code> · Expires{" "}
                     {formatUnixTime(ann.expires_at)}
                   </div>
                   <div className="discovered-transports">

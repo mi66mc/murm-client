@@ -519,7 +519,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({
               className="btn btn-secondary btn-sm"
               disabled={submitting || savingDraft || !canSign}
               onClick={() => submitForm(true)}
-              title="Sign with Ed25519 and queue in local offline outbox"
+              title="Sign with ML-DSA-65 and queue in local offline outbox"
             >
               <WifiOff size={14} />
               <span>Save Offline</span>

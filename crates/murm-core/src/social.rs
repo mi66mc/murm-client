@@ -511,7 +511,7 @@ mod tests {
         }
         .into_unsigned_event(signer.clone(), 1710000000)
         .unwrap()
-        .sign(&key.signing_key())
+        .sign(&key)
         .unwrap();
 
         let parsed_prof = parse_profile(&prof_ev).unwrap();
@@ -531,7 +531,7 @@ mod tests {
         }
         .into_unsigned_event(signer, 1710000010)
         .unwrap()
-        .sign(&key.signing_key())
+        .sign(&key)
         .unwrap();
 
         let parsed_c = parse_comment(&comment_ev).unwrap();
