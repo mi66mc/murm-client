@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use fips204::ml_dsa_65;
-use fips204::traits::{SerDes, Verifier};
+use fips204::traits::{SerDes, Signer, Verifier};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -108,7 +108,8 @@ impl UnsignedEvent {
     }
 
     fn sign_internal(mut self, key: &IdentityKey, deterministic: bool) -> Result<Event, CoreError> {
-        let raw_pk = key.raw_public_key();
+        let (pk, sk) = key.keypair();
+        let raw_pk = pk.into_bytes();
         let expected_signer = derive_signer_hex(&raw_pk);
         if self.signer.is_empty() {
             self.signer = expected_signer;
@@ -137,10 +138,11 @@ impl UnsignedEvent {
         let id = hex::encode(raw_id);
         let signing_input = build_signing_input(&raw_id);
         let raw_sig = if deterministic {
-            key.sign_deterministic(&signing_input)?
+            sk.try_sign_with_seed(&[0u8; 32], &signing_input, &[])
         } else {
-            key.sign_hedged(&signing_input)?
-        };
+            sk.try_sign(&signing_input, &[])
+        }
+        .map_err(|e| CoreError::InvalidSignature(format!("ML-DSA-65 sign failed: {e}")))?;
         let public_key = encode_base64url_nopad(&raw_pk);
         let signature = encode_base64url_nopad(&raw_sig);
 
@@ -687,6 +689,20 @@ mod tests {
         bad_pk.public_key.pop();
         bad_pk.public_key.push('J');
         assert!(matches!(bad_pk.verify(), Err(CoreError::InvalidEvent(_))));
+
+        // Standard base64 '+'/'/' and '=' padding MUST be rejected on public_key & signature
+        let mut padded_pk = signed.clone();
+        padded_pk.public_key.push('=');
+        assert!(matches!(padded_pk.verify(), Err(CoreError::InvalidEvent(_))));
+
+        let mut std_b64_sig = signed.clone();
+        std_b64_sig.signature = std_b64_sig.signature.replacen('-', "+", 1);
+        assert!(matches!(std_b64_sig.verify(), Err(CoreError::InvalidEvent(_))));
+
+        // Tampered signature with valid ID MUST return InvalidSignature (distinct from InvalidId)
+        let mut bad_sig = signed.clone();
+        bad_sig.signature.replace_range(0..1, if bad_sig.signature.starts_with('A') { "B" } else { "A" });
+        assert!(matches!(bad_sig.verify(), Err(CoreError::InvalidSignature(_))));
 
         // Signer/public_key binding mismatch MUST fail verification
         let other = IdentityKey::generate();

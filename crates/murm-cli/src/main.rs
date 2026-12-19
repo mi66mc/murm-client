@@ -43,12 +43,12 @@ enum Commands {
     },
     /// List all stored signing profiles
     Profiles,
-    /// Switch the active signing profile by label or public key prefix
+    /// Switch the active signing profile by label or signer fingerprint prefix
     Use {
-        /// Label or hex public key prefix
+        /// Label or hex signer fingerprint prefix
         target: String,
     },
-    /// Print the active public key (signer)
+    /// Print the active ML-DSA-65 signer fingerprint
     Whoami,
     /// Manage configured relays
     Relay {

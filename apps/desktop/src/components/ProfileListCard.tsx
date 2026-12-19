@@ -115,7 +115,7 @@ export const ProfileListCard: React.FC<ProfileListCardProps> = ({
                   </div>
                 )}
                 <code className="relay-url" title={p.pubkey}>
-                  Public Key: {shortHex(p.pubkey, 14, 10)}
+                  Signer: {shortHex(p.pubkey, 14, 10)}
                 </code>
               </div>
             </div>

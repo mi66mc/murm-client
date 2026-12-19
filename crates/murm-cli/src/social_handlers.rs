@@ -91,7 +91,7 @@ pub fn handle_profile_show(data_dir: &PathBuf, store: &LocalStore) -> Result<(),
     let active = resolve_active_pubkey(data_dir, store)?;
     match store.get_author_profile(&active)? {
         Some(p) => {
-            println!("pubkey: {}", p.logical_author);
+            println!("signer: {}", p.logical_author);
             println!("revision: {}", p.revision);
             if let Some(v) = p.display_name {
                 println!("display_name: {v}");

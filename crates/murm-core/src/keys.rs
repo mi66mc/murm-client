@@ -308,8 +308,31 @@ pub fn profile_path(data_dir: &Path, pubkey: &str) -> Result<PathBuf, CoreError>
     Ok(identities_dir(data_dir).join(format!("{pubkey}.json")))
 }
 
-/// Migrates a legacy single-identity `<data_dir>/identity.json` into `<data_dir>/identities/<pubkey>.json`.
-/// Returns the migrated public key if a migration occurred.
+/// Directory archiving legacy pre-ML-DSA-65 (Ed25519) keystores without deleting user seed backups.
+pub fn legacy_ed25519_dir(data_dir: &Path) -> PathBuf {
+    identities_dir(data_dir).join("legacy-ed25519")
+}
+
+/// Returns `true` if a keystore file belongs to the current NIST FIPS 204 ML-DSA-65 format.
+pub fn is_ml_dsa_65_keystore(ks: &KeystoreFile) -> bool {
+    ks.algorithm.as_deref() == Some(KEYSTORE_ALGORITHM)
+}
+
+fn archive_legacy_keystore(data_dir: &Path, source: &Path, filename: &str) {
+    let archive_dir = legacy_ed25519_dir(data_dir);
+    if fs::create_dir_all(&archive_dir).is_ok() {
+        let dest = archive_dir.join(filename);
+        if !dest.exists() {
+            let _ = fs::rename(source, &dest);
+        } else {
+            let _ = fs::remove_file(source);
+        }
+    }
+}
+
+/// Migrates a legacy single-identity `<data_dir>/identity.json` into `<data_dir>/identities/<pubkey>.json`
+/// (or archives it under `identities/legacy-ed25519/` if it is a pre-ML-DSA-65 Ed25519 keystore).
+/// Returns the migrated ML-DSA-65 signer fingerprint if an active profile migration occurred.
 pub fn migrate_legacy_identity(data_dir: &Path) -> Result<Option<String>, CoreError> {
     let legacy = data_dir.join("identity.json");
     if !legacy.exists() {
@@ -318,6 +341,11 @@ pub fn migrate_legacy_identity(data_dir: &Path) -> Result<Option<String>, CoreEr
     let raw = fs::read_to_string(&legacy)?;
     let ks: KeystoreFile = serde_json::from_str(&raw)
         .map_err(|e| CoreError::KeyStore(format!("parse legacy identity.json failed: {e}")))?;
+    if !is_ml_dsa_65_keystore(&ks) {
+        let fname = format!("{}.json", ks.pubkey);
+        archive_legacy_keystore(data_dir, &legacy, &fname);
+        return Ok(None);
+    }
     let target = profile_path(data_dir, &ks.pubkey)?;
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
@@ -334,7 +362,8 @@ pub fn migrate_legacy_identity(data_dir: &Path) -> Result<Option<String>, CoreEr
     Ok(Some(ks.pubkey))
 }
 
-/// Lists all stored profiles in `<data_dir>/identities/` (migrating legacy `identity.json` first).
+/// Lists all stored ML-DSA-65 profiles in `<data_dir>/identities/`, migrating legacy `identity.json`
+/// and archiving any incompatible Ed25519 keystores to `<data_dir>/identities/legacy-ed25519/`.
 pub fn list_profiles(data_dir: &Path) -> Result<Vec<IdentityInfo>, CoreError> {
     let _ = migrate_legacy_identity(data_dir)?;
     let dir = identities_dir(data_dir);
@@ -345,11 +374,17 @@ pub fn list_profiles(data_dir: &Path) -> Result<Vec<IdentityInfo>, CoreError> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+        if !path.is_file() || path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
         if let Ok(raw) = fs::read_to_string(&path) {
             if let Ok(ks) = serde_json::from_str::<KeystoreFile>(&raw) {
+                if !is_ml_dsa_65_keystore(&ks) {
+                    if let Some(fname) = path.file_name().and_then(|n| n.to_str()) {
+                        archive_legacy_keystore(data_dir, &path, fname);
+                    }
+                    continue;
+                }
                 profiles.push(IdentityInfo {
                     pubkey: ks.pubkey,
                     label: ks.label,
@@ -496,5 +531,28 @@ mod tests {
         // Delete second profile
         assert!(delete_profile(dir.path(), &second_key.public_key_hex()).unwrap());
         assert_eq!(list_profiles(dir.path()).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn archives_legacy_ed25519_keystores_without_deleting_seed() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_pk = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+        let legacy_json = format!(
+            r#"{{"version":1,"label":"old-ed25519","pubkey":"{legacy_pk}","encrypted":false,"seed_hex":"9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"}}"#
+        );
+        let id_dir = identities_dir(dir.path());
+        fs::create_dir_all(&id_dir).unwrap();
+        let legacy_file = id_dir.join(format!("{legacy_pk}.json"));
+        fs::write(&legacy_file, &legacy_json).unwrap();
+
+        // Active ML-DSA-65 profile should remain listed while legacy Ed25519 is archived
+        let pq_key = IdentityKey::generate();
+        save_profile(dir.path(), &pq_key, "pq-main".to_string(), None).unwrap();
+
+        let profiles = list_profiles(dir.path()).unwrap();
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].pubkey, pq_key.signer_hex());
+        assert!(!legacy_file.exists());
+        assert!(legacy_ed25519_dir(dir.path()).join(format!("{legacy_pk}.json")).exists());
     }
 }

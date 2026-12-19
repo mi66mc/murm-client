@@ -131,7 +131,7 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
                 }}
               >
                 {copiedPub ? <Check size={14} /> : <Copy size={14} />}
-                <span>{copiedPub ? "Copied" : "Copy Public Key"}</span>
+                <span>{copiedPub ? "Copied" : "Copy Signer ID"}</span>
               </button>
             </div>
           </div>
@@ -157,8 +157,8 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
                     {revealedSeed ? <EyeOff size={14} /> : <Eye size={14} />}
                     <span>
                       {revealedSeed
-                        ? "Hide Private Key"
-                        : "Reveal Private Key (Backup Seed)"}
+                        ? "Hide Private Seed"
+                        : "Reveal Private Seed (Backup)"}
                     </span>
                   </button>
                   {identity.encrypted && (
@@ -191,7 +191,7 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
                         }}
                       >
                         {copiedSeed ? <Check size={14} /> : <Copy size={14} />}
-                        <span>{copiedSeed ? "Copied" : "Copy Private Key"}</span>
+                        <span>{copiedSeed ? "Copied" : "Copy Private Seed"}</span>
                       </button>
                     </div>
                   </div>
