@@ -214,7 +214,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             type="button"
             className="topnav-profile-btn is-empty"
             onClick={() => onSelectTab("identity")}
-            title="Create or import an Ed25519 signing profile"
+            title="Create or import an ML-DSA-65 signing profile"
           >
             No Profile
           </button>

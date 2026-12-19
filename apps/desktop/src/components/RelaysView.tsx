@@ -373,9 +373,9 @@ export const RelaysView: React.FC<RelaysViewProps> = ({
                 <span className="mono-chip">
                   kinds: [{inspectedInfo.info.accepted_kinds.join(", ")}]
                 </span>
-                {inspectedInfo.info.relay_pubkey && (
-                  <span className="mono-chip" title={inspectedInfo.info.relay_pubkey}>
-                    pubkey: {shortHex(inspectedInfo.info.relay_pubkey, 8, 6)}
+                {inspectedInfo.info.relay_signer && (
+                  <span className="mono-chip" title={inspectedInfo.info.relay_signer}>
+                    signer: {shortHex(inspectedInfo.info.relay_signer, 8, 6)}
                   </span>
                 )}
                 {inspectedInfo.info.supports_relay_announcements && (

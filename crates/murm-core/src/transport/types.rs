@@ -82,7 +82,7 @@ pub struct RelayInfo {
     pub protocol: String,
     pub versions: Vec<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub relay_pubkey: Option<String>,
+    pub relay_signer: Option<String>,
     #[serde(default)]
     pub profiles: Vec<String>,
     #[serde(default)]

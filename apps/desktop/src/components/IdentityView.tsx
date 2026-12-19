@@ -60,7 +60,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
       setNewPassphrase("");
       await onRefresh();
       setSubTab("active");
-      onNotify("Created and activated new Ed25519 profile.");
+      onNotify("Created and activated new ML-DSA-65 profile.");
     } catch (err) {
       const msg = String(err);
       setFormError(msg);
@@ -89,7 +89,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
       setImportPassphrase("");
       await onRefresh();
       setSubTab("active");
-      onNotify("Imported and activated Ed25519 profile.");
+      onNotify("Imported and activated ML-DSA-65 profile.");
     } catch (err) {
       const msg = String(err);
       setFormError(msg);
@@ -144,7 +144,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
         <div>
           <h2>Identities</h2>
           <p className="muted-sm">
-            Local Ed25519 key custody (MIP-08), public profiles (MIP-11), delegations
+            Local ML-DSA-65 (FIPS 204) key custody (MIP-08), public profiles (MIP-11), delegations
             (MIP-10) &amp; offline <code>.murm</code> bundles (MIP-06)
           </p>
         </div>
@@ -265,7 +265,7 @@ export const IdentityView: React.FC<IdentityViewProps> = ({
                 />
               </label>
               <label className="field">
-                <span>Private Ed25519 Seed (64 hex chars)</span>
+                <span>Private ML-DSA-65 Seed (64 hex chars / 32 bytes)</span>
                 <input
                   type="password"
                   value={importSeed}

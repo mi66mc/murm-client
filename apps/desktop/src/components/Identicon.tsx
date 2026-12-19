@@ -7,7 +7,7 @@ interface IdenticonProps {
 }
 
 /**
- * Deterministic 100% local SVG identicon derived from a 64-char hex Ed25519 pubkey.
+ * Deterministic 100% local SVG identicon derived from a 64-char hex ML-DSA-65 signer fingerprint.
  * Zero external requests (MIP-09 safe).
  */
 export const Identicon: React.FC<IdenticonProps> = React.memo(({

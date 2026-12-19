@@ -321,7 +321,7 @@ mod tests {
         }
         .into_unsigned_event(signer.clone(), 1710000000)
         .unwrap()
-        .sign(&key.signing_key())
+        .sign(&key)
         .unwrap();
 
         assert!(store.put_verified_event(&ev1).unwrap());
@@ -362,7 +362,7 @@ mod tests {
         }
         .into_unsigned_event(alice_pk.clone(), 1710000100)
         .unwrap()
-        .sign(&alice.signing_key())
+        .sign(&alice)
         .unwrap();
 
         let ev_a2 = PublicationDraft {
@@ -379,7 +379,7 @@ mod tests {
         }
         .into_unsigned_event(alice_pk.clone(), 1710000200)
         .unwrap()
-        .sign(&alice.signing_key())
+        .sign(&alice)
         .unwrap();
 
         let ev_b1 = PublicationDraft {
@@ -396,7 +396,7 @@ mod tests {
         }
         .into_unsigned_event(bob_pk.clone(), 1710000300)
         .unwrap()
-        .sign(&bob.signing_key())
+        .sign(&bob)
         .unwrap();
 
         store.put_verified_event(&ev_a1).unwrap();

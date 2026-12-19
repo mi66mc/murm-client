@@ -47,7 +47,7 @@ export const ProfileListCard: React.FC<ProfileListCardProps> = ({
   const handleDelete = async (p: ProfileStatus) => {
     if (
       !window.confirm(
-        `Delete profile "${p.label}" (${shortHex(p.pubkey, 8, 6)}) from this device? Make sure you backed up its Private Ed25519 Seed first — this cannot be undone.`
+        `Delete profile "${p.label}" (${shortHex(p.pubkey, 8, 6)}) from this device? Make sure you backed up its Private ML-DSA-65 Seed first — this cannot be undone.`
       )
     ) {
       return;
@@ -115,7 +115,7 @@ export const ProfileListCard: React.FC<ProfileListCardProps> = ({
                   </div>
                 )}
                 <code className="relay-url" title={p.pubkey}>
-                  Public Key: {shortHex(p.pubkey, 14, 10)}
+                  Signer: {shortHex(p.pubkey, 14, 10)}
                 </code>
               </div>
             </div>

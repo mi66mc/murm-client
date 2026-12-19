@@ -81,7 +81,7 @@ pub async fn handle_publish(
         unsigned = mine_event_pow(&unsigned, target_pow, None)?;
     }
 
-    let event = unsigned.sign(&key.signing_key())?;
+    let event = unsigned.sign(&key)?;
     store.put_verified_event(&event)?;
     println!("signed event {} (revision {})", event.id, revision);
 
@@ -120,7 +120,7 @@ pub async fn handle_withdraw(
     }
     .into_unsigned_event(signer, created_at)?;
 
-    let event = unsigned.sign(&key.signing_key())?;
+    let event = unsigned.sign(&key)?;
     store.put_verified_event(&event)?;
     println!("signed withdrawal {} (revision {})", event.id, revision);
 

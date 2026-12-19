@@ -15,6 +15,9 @@ use crate::error::CoreError;
 use crate::publication::{Publication, PublicationReference};
 use crate::transport::Filter;
 
+const CRYPTO_SCHEMA_KEY: &str = "crypto_schema_version";
+const CRYPTO_SCHEMA_ML_DSA_65_V1: &str = "ml-dsa-65-v1";
+
 pub use cache::{
     AutoCleanupSchedule, CacheDateField, CacheFilter, CacheKindCount, CachePurgeReport, CacheStats,
     CachedEventSummary, CachedEventsPage,
@@ -332,6 +335,51 @@ impl LocalStore {
             );
             "#,
         )?;
+        self.migrate_crypto_schema_if_needed()?;
+        Ok(())
+    }
+
+    /// Ensures a pre-existing SQLite database from the legacy Ed25519 draft never retains
+    /// incompatible 8-field Ed25519 events, delegations, high-water marks, or sync cursors
+    /// (MIP-02 forbids accepting or converting old Ed25519 events).
+    /// Preserves user relays, settings, and unsigned local drafts.
+    fn migrate_crypto_schema_if_needed(&self) -> Result<(), CoreError> {
+        use rusqlite::{OptionalExtension, params};
+
+        let current: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![CRYPTO_SCHEMA_KEY],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        if current.as_deref() == Some(CRYPTO_SCHEMA_ML_DSA_65_V1) {
+            return Ok(());
+        }
+
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute_batch(
+            r#"
+            DELETE FROM outbox_queue;
+            DELETE FROM events;
+            DELETE FROM delegations;
+            DELETE FROM revocations;
+            DELETE FROM entity_high_water;
+            DELETE FROM publication_high_water;
+            DELETE FROM sync_cursors;
+            DELETE FROM starred_publications;
+            "#,
+        )?;
+        tx.execute(
+            r#"
+            INSERT INTO settings (key, value) VALUES (?1, ?2)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            "#,
+            params![CRYPTO_SCHEMA_KEY, CRYPTO_SCHEMA_ML_DSA_65_V1],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 }
@@ -349,4 +397,77 @@ pub fn coarsen_timestamp(ts: i64, coarsen_seconds: i64) -> i64 {
         return ts;
     }
     (ts / coarsen_seconds) * coarsen_seconds
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::params;
+
+    #[test]
+    fn upgrades_legacy_ed25519_db_preserving_relays_settings_and_drafts() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("murm.db");
+
+        // Simulate a legacy Ed25519 database (no crypto_schema_version marker, 8-field event stored)
+        {
+            let store = LocalStore::open(&db_path).unwrap();
+            store
+                .add_relay("local", "http://127.0.0.1:8080", None)
+                .unwrap();
+            let mut cfg = ClientSettings::default();
+            cfg.tor_fail_closed = true;
+            store.save_settings(&cfg).unwrap();
+            store
+                .save_draft(&LocalDraft {
+                    id: None,
+                    profile_pubkey: "legacy".to_string(),
+                    publication: "my-draft".to_string(),
+                    title: Some("Draft".to_string()),
+                    summary: None,
+                    topics: vec![],
+                    language: None,
+                    references: vec![],
+                    content: "Keep me!".to_string(),
+                    pow_bits: 0,
+                    updated_at: 100,
+                })
+                .unwrap();
+
+            // Inject a legacy 8-field Ed25519 event and remove the schema marker
+            let legacy_event = r#"{"version":1,"id":"945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791","signer":"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a","created_at":1710000000,"kind":1,"header":{"publication":"hello-murm","revision":1,"status":"published"},"content":"Hello Murm.","signature":"d30f034ebad9ab92134afa4949a64620c16544c220deaf0cfdb76797629b8c87570834b45f8602cec2bf5e7629a4953489ae1177dcfb9d86b1d6c0f2181cf200"}"#;
+            store
+                .conn
+                .execute(
+                    "INSERT INTO events (id, signer, kind, created_at, publication, revision, status, raw_json, received_at) VALUES (?1, ?2, 1, 1710000000, 'hello-murm', 1, 'published', ?3, 1710000000)",
+                    params![
+                        "945708370d265a3825922c890b2ac7f09fb0d5a68fa5e12e9b768ec0e3790791",
+                        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+                        legacy_event
+                    ],
+                )
+                .unwrap();
+            store
+                .conn
+                .execute(
+                    "DELETE FROM settings WHERE key = ?1",
+                    params![CRYPTO_SCHEMA_KEY],
+                )
+                .unwrap();
+        }
+
+        // Reopen with ML-DSA-65 client: legacy 8-field event is purged; relays, settings & drafts survive
+        let upgraded = LocalStore::open(&db_path).unwrap();
+        assert!(upgraded.list_all_events().unwrap().is_empty());
+        assert!(
+            upgraded
+                .query_local_publications_page(&LocalQueryOptions::default())
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        assert_eq!(upgraded.list_relays().unwrap().len(), 1);
+        assert!(upgraded.load_settings().unwrap().tor_fail_closed);
+        assert_eq!(upgraded.list_drafts("legacy").unwrap().len(), 1);
+    }
 }

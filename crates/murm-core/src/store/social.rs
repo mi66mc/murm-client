@@ -251,7 +251,7 @@ impl LocalStore {
         Ok(out)
     }
 
-    /// Lists active, non-expired MIP-06 `kind: 4` relay announcements (one winning revision per `relay_pubkey`).
+    /// Lists active, non-expired MIP-06 `kind: 4` relay announcements (one winning revision per `relay_signer`).
     pub fn list_relay_announcements(&self) -> Result<Vec<RelayAnnouncement>, CoreError> {
         let now = unix_now();
         let mut stmt = self
@@ -266,7 +266,7 @@ impl LocalStore {
             let Ok(parsed) = parse_relay_announcement(&ev) else {
                 continue;
             };
-            let replace = match winners.get(&parsed.relay_pubkey) {
+            let replace = match winners.get(&parsed.relay_signer) {
                 None => true,
                 Some(cur) => {
                     compare_revision_id(
@@ -279,7 +279,7 @@ impl LocalStore {
                 }
             };
             if replace {
-                winners.insert(parsed.relay_pubkey.clone(), parsed);
+                winners.insert(parsed.relay_signer.clone(), parsed);
             }
         }
 

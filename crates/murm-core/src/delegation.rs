@@ -84,7 +84,7 @@ impl DelegationDraft {
     ) -> Result<UnsignedEvent, CoreError> {
         if !is_lower_hex(&self.delegate, 64) {
             return Err(CoreError::Validation(
-                "delegate must be a 64-char lowercase hex Ed25519 public key".to_string(),
+                "delegate must be a 64-char lowercase hex ML-DSA-65 signer fingerprint".to_string(),
             ));
         }
         if self.delegate == master_signer {
@@ -452,7 +452,7 @@ mod tests {
         }
         .into_unsigned_event(master_pk.clone(), 1710000000)
         .unwrap()
-        .sign(&master.signing_key())
+        .sign(&master)
         .unwrap();
         let grant = parse_delegation(&grant_ev).unwrap();
 
@@ -471,7 +471,7 @@ mod tests {
         }
         .into_unsigned_event(device_pk.clone(), 1710000010)
         .unwrap()
-        .sign(&device.signing_key())
+        .sign(&device)
         .unwrap();
 
         // Delegated withdrawal is unauthorized because can_withdraw == false
@@ -489,7 +489,7 @@ mod tests {
         }
         .into_unsigned_event(device_pk.clone(), 1710000020)
         .unwrap()
-        .sign(&device.signing_key())
+        .sign(&device)
         .unwrap();
 
         let resolver_active = DelegationResolver::from_records(vec![grant.clone()], vec![]);
@@ -507,7 +507,7 @@ mod tests {
         }
         .into_unsigned_event(master_pk, 1710000030)
         .unwrap()
-        .sign(&master.signing_key())
+        .sign(&master)
         .unwrap();
         let rev = parse_revocation(&rev_ev).unwrap();
 

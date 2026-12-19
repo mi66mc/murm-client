@@ -113,7 +113,7 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
           <div className="key-section key-section-public">
             <div className="key-section-head">
               <span className="key-badge is-public">
-                <Globe size={13} /> PUBLIC KEY (Signer ID)
+                <Globe size={13} /> SIGNER FINGERPRINT (ML-DSA-65 ID)
               </span>
               <span className="key-hint">
                 Safe to share — identifies your publications on relays
@@ -131,7 +131,7 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
                 }}
               >
                 {copiedPub ? <Check size={14} /> : <Copy size={14} />}
-                <span>{copiedPub ? "Copied" : "Copy Public Key"}</span>
+                <span>{copiedPub ? "Copied" : "Copy Signer ID"}</span>
               </button>
             </div>
           </div>
@@ -139,7 +139,7 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
           <div className="key-section key-section-private">
             <div className="key-section-head">
               <span className="key-badge is-private">
-                <ShieldAlert size={13} /> PRIVATE KEY (Ed25519 Secret Seed)
+                <ShieldAlert size={13} /> PRIVATE SEED (ML-DSA-65 Secret Seed)
               </span>
               <span className="key-hint">
                 Keep strictly secret &amp; offline — grants full signing control
@@ -157,8 +157,8 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
                     {revealedSeed ? <EyeOff size={14} /> : <Eye size={14} />}
                     <span>
                       {revealedSeed
-                        ? "Hide Private Key"
-                        : "Reveal Private Key (Backup Seed)"}
+                        ? "Hide Private Seed"
+                        : "Reveal Private Seed (Backup)"}
                     </span>
                   </button>
                   {identity.encrypted && (
@@ -191,7 +191,7 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
                         }}
                       >
                         {copiedSeed ? <Check size={14} /> : <Copy size={14} />}
-                        <span>{copiedSeed ? "Copied" : "Copy Private Key"}</span>
+                        <span>{copiedSeed ? "Copied" : "Copy Private Seed"}</span>
                       </button>
                     </div>
                   </div>
@@ -218,7 +218,7 @@ export const ActiveProfileCard: React.FC<ActiveProfileCardProps> = ({
           <KeyRound size={28} />
           <h3>No signing profile configured</h3>
           <p>
-            Create a new local Ed25519 signing profile or import an existing 64-char hex
+            Create a new local ML-DSA-65 (FIPS 204) signing profile or import an existing 64-char hex
             private seed to publish articles, comments, and profile metadata.
           </p>
           {onGoCreateProfile && (

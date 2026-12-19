@@ -438,7 +438,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   {section === "feed"
                     ? "Click Latest 10 to pull recent posts from your relays, run Sync, or write a local article."
                     : section === "mine"
-                      ? "Write a draft locally or publish a signed article with your active Ed25519 profile."
+                      ? "Write a draft locally or publish a signed article with your active ML-DSA-65 profile."
                       : "Star any publication in the Feed or Reader to bookmark it locally for this profile."}
                 </p>
                 {section === "feed" && (

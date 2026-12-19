@@ -38,7 +38,7 @@ pub async fn handle_relay_discover(
             .collect();
         println!(
             "  {} {} — {}",
-            &ann.relay_pubkey[..12],
+            &ann.relay_signer[..12],
             ann.name.as_deref().unwrap_or("(unnamed)"),
             urls.join(", ")
         );
@@ -76,7 +76,7 @@ pub async fn handle_profile_set(
         delegation: None,
     }
     .into_unsigned_event(signer, created_at)?
-    .sign(&key.signing_key())?;
+    .sign(&key)?;
 
     store.put_verified_event(&event)?;
     println!("signed kind:0 profile {} (revision {})", event.id, revision);
@@ -91,7 +91,7 @@ pub fn handle_profile_show(data_dir: &PathBuf, store: &LocalStore) -> Result<(),
     let active = resolve_active_pubkey(data_dir, store)?;
     match store.get_author_profile(&active)? {
         Some(p) => {
-            println!("pubkey: {}", p.logical_author);
+            println!("signer: {}", p.logical_author);
             println!("revision: {}", p.revision);
             if let Some(v) = p.display_name {
                 println!("display_name: {v}");
@@ -141,7 +141,7 @@ pub async fn handle_comment_add(
         delegation: None,
     }
     .into_unsigned_event(signer, created_at)?
-    .sign(&key.signing_key())?;
+    .sign(&key)?;
 
     store.put_verified_event(&event)?;
     println!("signed kind:2 comment {} (revision {})", event.id, revision);
@@ -198,7 +198,7 @@ pub async fn handle_delegate_grant(
         not_after: None,
     }
     .into_unsigned_event(master, created_at)?
-    .sign(&key.signing_key())?;
+    .sign(&key)?;
 
     store.put_verified_event(&event)?;
     println!("signed kind:6 delegation {}", event.id);
@@ -228,7 +228,7 @@ pub async fn handle_delegate_revoke(
         revoked_delegate: delegate,
     }
     .into_unsigned_event(master, created_at)?
-    .sign(&key.signing_key())?;
+    .sign(&key)?;
 
     store.put_verified_event(&event)?;
     println!("signed kind:7 revocation {}", event.id);

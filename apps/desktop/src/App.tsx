@@ -82,7 +82,7 @@ export const App: React.FC = () => {
         {!isTauriRuntime() && (
           <div className="banner banner-warn runtime-banner">
             Running outside Tauri WebView — launch via <code>npm run tauri dev</code>{" "}
-            to enable SQLite, Ed25519 signing, and Tor SOCKS5 networking.
+            to enable SQLite, ML-DSA-65 signing, and Tor SOCKS5 networking.
           </div>
         )}
 
