@@ -5,10 +5,11 @@ mod query;
 mod relays;
 mod social;
 
+use std::collections::HashSet;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
@@ -195,6 +196,7 @@ impl LocalStore {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
+        let _ = conn.busy_timeout(Duration::from_secs(5));
         let store = Self { conn };
         store.init_schema()?;
         Ok(store)
@@ -202,6 +204,7 @@ impl LocalStore {
 
     pub fn open_in_memory() -> Result<Self, CoreError> {
         let conn = Connection::open_in_memory()?;
+        let _ = conn.busy_timeout(Duration::from_secs(5));
         let store = Self { conn };
         store.init_schema()?;
         Ok(store)
@@ -211,6 +214,7 @@ impl LocalStore {
         self.conn.execute_batch(
             r#"
             PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
             PRAGMA foreign_keys = ON;
 
             CREATE TABLE IF NOT EXISTS events (
@@ -222,13 +226,24 @@ impl LocalStore {
                 revision INTEGER,
                 status TEXT,
                 raw_json TEXT NOT NULL,
-                received_at INTEGER NOT NULL
+                received_at INTEGER NOT NULL,
+                thread_root TEXT,
+                reply_to TEXT,
+                title TEXT,
+                preview TEXT,
+                size_bytes INTEGER
             );
 
             CREATE INDEX IF NOT EXISTS idx_events_kind_created
                 ON events(kind, created_at DESC, id DESC);
             CREATE INDEX IF NOT EXISTS idx_events_pub
                 ON events(signer, kind, publication, revision DESC, id DESC);
+            CREATE INDEX IF NOT EXISTS idx_events_kind_signer
+                ON events(kind, signer);
+            CREATE INDEX IF NOT EXISTS idx_events_received
+                ON events(received_at DESC, created_at DESC, id DESC);
+            CREATE INDEX IF NOT EXISTS idx_events_kind_received
+                ON events(kind, received_at DESC, created_at DESC, id DESC);
 
             CREATE TABLE IF NOT EXISTS publication_high_water (
                 signer TEXT NOT NULL,
@@ -336,6 +351,87 @@ impl LocalStore {
             "#,
         )?;
         self.migrate_crypto_schema_if_needed()?;
+        self.ensure_event_index_columns()?;
+        Ok(())
+    }
+
+    /// Ensures newly added indexed metadata columns exist on pre-existing `events` tables
+    /// and backfills any unpopulated rows once.
+    fn ensure_event_index_columns(&self) -> Result<(), CoreError> {
+        let mut existing = HashSet::new();
+        {
+            let mut stmt = self.conn.prepare("PRAGMA table_info(events)")?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
+            for name in rows {
+                existing.insert(name?);
+            }
+        }
+
+        let additions = [
+            ("thread_root", "ALTER TABLE events ADD COLUMN thread_root TEXT"),
+            ("reply_to", "ALTER TABLE events ADD COLUMN reply_to TEXT"),
+            ("title", "ALTER TABLE events ADD COLUMN title TEXT"),
+            ("preview", "ALTER TABLE events ADD COLUMN preview TEXT"),
+            ("size_bytes", "ALTER TABLE events ADD COLUMN size_bytes INTEGER"),
+        ];
+        for (col, ddl) in additions {
+            if !existing.contains(col) {
+                self.conn.execute(ddl, [])?;
+            }
+        }
+
+        self.conn.execute_batch(
+            r#"
+            CREATE INDEX IF NOT EXISTS idx_events_thread_root
+                ON events(kind, thread_root, created_at ASC);
+            CREATE INDEX IF NOT EXISTS idx_events_reply_to
+                ON events(kind, reply_to, created_at ASC);
+            "#,
+        )?;
+
+        // Backfill metadata columns once for any rows written before this schema upgrade.
+        let pending: Vec<(String, i64, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, kind, raw_json FROM events WHERE size_bytes IS NULL")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?;
+            let mut list = Vec::new();
+            for r in rows {
+                list.push(r?);
+            }
+            list
+        };
+
+        if !pending.is_empty() {
+            let tx = self.conn.unchecked_transaction()?;
+            {
+                let mut upd = tx.prepare(
+                    r#"
+                    UPDATE events
+                    SET thread_root = ?1, reply_to = ?2, title = ?3, preview = ?4, size_bytes = ?5
+                    WHERE id = ?6
+                    "#,
+                )?;
+                for (id, kind, raw_json) in pending {
+                    let meta = cache::extract_event_index_meta(kind, &raw_json);
+                    upd.execute(params![
+                        meta.thread_root,
+                        meta.reply_to,
+                        meta.title,
+                        meta.preview,
+                        raw_json.len() as i64,
+                        id
+                    ])?;
+                }
+            }
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -344,8 +440,6 @@ impl LocalStore {
     /// (MIP-02 forbids accepting or converting old Ed25519 events).
     /// Preserves user relays, settings, and unsigned local drafts.
     fn migrate_crypto_schema_if_needed(&self) -> Result<(), CoreError> {
-        use rusqlite::{OptionalExtension, params};
-
         let current: Option<String> = self
             .conn
             .query_row(
@@ -469,5 +563,117 @@ mod tests {
         assert_eq!(upgraded.list_relays().unwrap().len(), 1);
         assert!(upgraded.load_settings().unwrap().tor_fail_closed);
         assert_eq!(upgraded.list_drafts("legacy").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn indexed_profiles_comments_and_cache_filters_avoid_cross_leakage() {
+        use crate::keys::IdentityKey;
+        use crate::publication::PublicationStatus;
+        use crate::social::{CommentDraft, ProfileDraft};
+
+        let store = LocalStore::open_in_memory().unwrap();
+        let alice = IdentityKey::generate();
+        let bob = IdentityKey::generate();
+        let alice_pk = alice.signer_hex();
+        let bob_pk = bob.signer_hex();
+
+        let p_alice = ProfileDraft {
+            revision: 1,
+            status: PublicationStatus::Published,
+            name: Some("alice".to_string()),
+            display_name: Some("Alice".to_string()),
+            about: None,
+            website: None,
+            avatar: None,
+            links: vec![],
+            delegation: None,
+        }
+        .into_unsigned_event(alice_pk.clone(), 1710000000)
+        .unwrap()
+        .sign(&alice)
+        .unwrap();
+
+        let p_bob = ProfileDraft {
+            revision: 1,
+            status: PublicationStatus::Published,
+            name: Some("bob".to_string()),
+            display_name: Some("Bob".to_string()),
+            about: None,
+            website: None,
+            avatar: None,
+            links: vec![],
+            delegation: None,
+        }
+        .into_unsigned_event(bob_pk.clone(), 1710000001)
+        .unwrap()
+        .sign(&bob)
+        .unwrap();
+
+        store.put_verified_event(&p_alice).unwrap();
+        store.put_verified_event(&p_bob).unwrap();
+
+        // Scoped signer profile lookup returns ONLY requested author
+        let only_alice = store
+            .list_author_profiles_for_signers(&[alice_pk.clone()])
+            .unwrap();
+        assert_eq!(only_alice.len(), 1);
+        assert_eq!(only_alice.get(&alice_pk).unwrap().name.as_deref(), Some("alice"));
+        assert!(store.has_cached_profile_for_signer(&alice_pk).unwrap());
+        assert!(!store.has_cached_profile_for_signer(&"0".repeat(64)).unwrap());
+
+        // Indexed comment lookup isolates thread_root cleanly
+        let root_a = "1".repeat(64);
+        let root_b = "2".repeat(64);
+        let c_a = CommentDraft {
+            comment: "c-a".to_string(),
+            revision: 1,
+            status: PublicationStatus::Published,
+            reply_to: root_a.clone(),
+            root: Some(root_a.clone()),
+            language: None,
+            content: Some("Thread A comment".to_string()),
+            delegation: None,
+        }
+        .into_unsigned_event(alice_pk.clone(), 1710000010)
+        .unwrap()
+        .sign(&alice)
+        .unwrap();
+        let c_b = CommentDraft {
+            comment: "c-b".to_string(),
+            revision: 1,
+            status: PublicationStatus::Published,
+            reply_to: root_b.clone(),
+            root: Some(root_b.clone()),
+            language: None,
+            content: Some("Thread B comment".to_string()),
+            delegation: None,
+        }
+        .into_unsigned_event(bob_pk, 1710000011)
+        .unwrap()
+        .sign(&bob)
+        .unwrap();
+
+        store.put_verified_event(&c_a).unwrap();
+        store.put_verified_event(&c_b).unwrap();
+
+        let thread_a = store.list_comments_for_root(&root_a, false).unwrap();
+        assert_eq!(thread_a.len(), 1);
+        assert_eq!(thread_a[0].comment, "c-a");
+
+        // SQL-pushed cache filter matches kind & signer cleanly using indexed metadata columns
+        let page = store
+            .list_cached_events_page(
+                &CacheFilter {
+                    kinds: vec![2],
+                    signer: Some(alice_pk[..12].to_string()),
+                    ..Default::default()
+                },
+                &[],
+                None,
+            )
+            .unwrap();
+        assert_eq!(page.total_matched, 1);
+        assert_eq!(page.items[0].event_id, c_a.id);
+        assert!(page.items[0].size_bytes > 7000);
     }
 }

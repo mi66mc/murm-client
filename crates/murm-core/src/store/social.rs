@@ -1,6 +1,6 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, params, params_from_iter};
 
 use crate::delegation::{
     DelegationGrant, DelegationResolver, Revocation, parse_delegation, parse_revocation,
@@ -36,7 +36,7 @@ impl LocalStore {
         let mut out = Vec::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             if let Ok(g) = parse_delegation(&ev) {
                 out.push(g);
             }
@@ -56,7 +56,7 @@ impl LocalStore {
         let mut out = Vec::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             if let Ok(g) = parse_delegation(&ev) {
                 out.push(g);
             }
@@ -77,7 +77,7 @@ impl LocalStore {
         let mut out = Vec::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             if let Ok(g) = parse_delegation(&ev) {
                 if !resolver.is_grant_revoked(&g) {
                     out.push(g);
@@ -96,7 +96,7 @@ impl LocalStore {
         let mut out = Vec::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             if let Ok(r) = parse_revocation(&ev) {
                 out.push(r);
             }
@@ -113,7 +113,7 @@ impl LocalStore {
         let mut out = Vec::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             if let Ok(r) = parse_revocation(&ev) {
                 out.push(r);
             }
@@ -138,13 +138,114 @@ impl LocalStore {
         }
     }
 
-    /// Returns the resolved `view: current` `kind: 0` profile for `logical_author` (MIP-11).
+    /// Returns all known signer fingerprints related to `master` (itself + any delegated devices).
+    fn related_signers_for_master(&self, master: &str) -> Result<Vec<String>, CoreError> {
+        let mut signers = vec![master.to_string()];
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT delegate FROM delegations WHERE master = ?1")?;
+        let rows = stmt.query_map(params![master], |row| row.get::<_, String>(0))?;
+        for r in rows {
+            let dev = r?;
+            if dev != master {
+                signers.push(dev);
+            }
+        }
+        Ok(signers)
+    }
+
+    /// Returns the resolved `view: current` `kind: 0` profile for `logical_author` (MIP-11)
+    /// using an indexed signer lookup rather than scanning all cached profiles.
     pub fn get_author_profile(
         &self,
         logical_author: &str,
     ) -> Result<Option<AuthorProfile>, CoreError> {
-        let map = self.list_author_profiles_map()?;
+        let map = self.list_author_profiles_for_signers(&[logical_author.to_string()])?;
         Ok(map.get(logical_author).cloned())
+    }
+
+    /// Returns active (published) `kind: 0` profiles strictly for the requested `logical_authors`
+    /// using indexed `WHERE kind = 0 AND signer IN (...)` lookups.
+    pub fn list_author_profiles_for_signers(
+        &self,
+        logical_authors: &[String],
+    ) -> Result<HashMap<String, AuthorProfile>, CoreError> {
+        if logical_authors.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let target_set: HashSet<&str> = logical_authors.iter().map(String::as_str).collect();
+        let mut query_signers: Vec<String> = Vec::with_capacity(logical_authors.len());
+        let mut seen = HashSet::new();
+        for author in logical_authors {
+            for s in self.related_signers_for_master(author)? {
+                if seen.insert(s.clone()) {
+                    query_signers.push(s);
+                }
+            }
+        }
+        if query_signers.is_empty() {
+            return Ok(HashMap::new());
+        }
+
+        let resolver = self.build_delegation_resolver()?;
+        let placeholders = vec!["?"; query_signers.len()].join(", ");
+        let sql = format!(
+            "SELECT raw_json FROM events WHERE kind = {KIND_PROFILE} AND signer IN ({placeholders})"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(query_signers.iter()), |row| {
+            row.get::<_, String>(0)
+        })?;
+
+        let mut winners: HashMap<String, AuthorProfile> = HashMap::new();
+        for raw in rows {
+            let raw = raw?;
+            let ev = Event::from_stored_json(&raw)?;
+            let auth = resolver.resolve(&ev);
+            if auth.is_revoked_or_invalid_delegate
+                || !target_set.contains(auth.logical_author.as_str())
+            {
+                continue;
+            }
+            let Ok(mut parsed) = parse_profile(&ev) else {
+                continue;
+            };
+            parsed.logical_author = auth.logical_author.clone();
+
+            let replace = match winners.get(&auth.logical_author) {
+                None => true,
+                Some(cur) => {
+                    compare_revision_id(
+                        parsed.revision,
+                        &parsed.event_id,
+                        cur.revision,
+                        &cur.event_id,
+                    )
+                    .is_gt()
+                }
+            };
+            if replace {
+                winners.insert(auth.logical_author, parsed);
+            }
+        }
+
+        winners.retain(|_, p| p.status == PublicationStatus::Published);
+        Ok(winners)
+    }
+
+    /// Returns whether the local cache already has at least one `kind: 0` event (published or withdrawn)
+    /// for `signer` or any of its delegated devices.
+    pub fn has_cached_profile_for_signer(&self, signer: &str) -> Result<bool, CoreError> {
+        let signers = self.related_signers_for_master(signer)?;
+        let placeholders = vec!["?"; signers.len()].join(", ");
+        let sql = format!(
+            "SELECT 1 FROM events WHERE kind = {KIND_PROFILE} AND signer IN ({placeholders}) LIMIT 1"
+        );
+        let found: Option<i64> = self
+            .conn
+            .query_row(&sql, params_from_iter(signers.iter()), |row| row.get(0))
+            .optional()?;
+        Ok(found.is_some())
     }
 
     /// Returns all active (published) `kind: 0` author profiles keyed by `logical_author`.
@@ -158,7 +259,7 @@ impl LocalStore {
         let mut winners: HashMap<String, AuthorProfile> = HashMap::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             let auth = resolver.resolve(&ev);
             if auth.is_revoked_or_invalid_delegate {
                 continue;
@@ -191,22 +292,27 @@ impl LocalStore {
     }
 
     /// Lists resolved `view: current` MIP-11 `kind: 2` comments belonging to `root_or_reply_id`,
-    /// ordered chronologically (`created_at ASC, event_id ASC`) for natural thread reading.
+    /// using the indexed `thread_root` / `reply_to` columns instead of scanning all comments.
     pub fn list_comments_for_root(
         &self,
         root_or_reply_id: &str,
         include_withdrawn: bool,
     ) -> Result<Vec<Comment>, CoreError> {
         let resolver = self.build_delegation_resolver()?;
-        let mut stmt = self
-            .conn
-            .prepare("SELECT raw_json FROM events WHERE kind = ?1")?;
-        let rows = stmt.query_map(params![KIND_COMMENT], |row| row.get::<_, String>(0))?;
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT raw_json FROM events
+            WHERE kind = ?1 AND (thread_root = ?2 OR reply_to = ?2)
+            "#,
+        )?;
+        let rows = stmt.query_map(params![KIND_COMMENT, root_or_reply_id], |row| {
+            row.get::<_, String>(0)
+        })?;
 
         let mut grouped: BTreeMap<(String, String), Comment> = BTreeMap::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             let auth = resolver.resolve(&ev);
             if auth.is_revoked_or_invalid_delegate {
                 continue;
@@ -262,7 +368,7 @@ impl LocalStore {
         let mut winners: HashMap<String, RelayAnnouncement> = HashMap::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             let Ok(parsed) = parse_relay_announcement(&ev) else {
                 continue;
             };
@@ -295,21 +401,27 @@ impl LocalStore {
         Ok(out)
     }
 
-    /// Returns the resolved `view: current` MIP-06 `kind: 5` user relay list for `logical_author`.
+    /// Returns the resolved `view: current` MIP-06 `kind: 5` user relay list for `logical_author`
+    /// using an indexed signer query rather than scanning all `kind: 5` events.
     pub fn get_user_relay_list(
         &self,
         logical_author: &str,
     ) -> Result<Option<UserRelayList>, CoreError> {
         let resolver = self.build_delegation_resolver()?;
-        let mut stmt = self
-            .conn
-            .prepare("SELECT raw_json FROM events WHERE kind = ?1")?;
-        let rows = stmt.query_map(params![KIND_RELAY_LIST], |row| row.get::<_, String>(0))?;
+        let signers = self.related_signers_for_master(logical_author)?;
+        let placeholders = vec!["?"; signers.len()].join(", ");
+        let sql = format!(
+            "SELECT raw_json FROM events WHERE kind = {KIND_RELAY_LIST} AND signer IN ({placeholders})"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(signers.iter()), |row| {
+            row.get::<_, String>(0)
+        })?;
 
         let mut winner: Option<UserRelayList> = None;
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             let auth = resolver.resolve(&ev);
             if auth.is_revoked_or_invalid_delegate || auth.logical_author != logical_author {
                 continue;
@@ -353,14 +465,19 @@ impl LocalStore {
             params![master, KIND_PUBLICATION],
         )?;
 
-        let mut stmt = self
-            .conn
-            .prepare("SELECT raw_json FROM events WHERE kind IN (0, 1, 2, 5)")?;
-        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let signers = self.related_signers_for_master(master)?;
+        let placeholders = vec!["?"; signers.len()].join(", ");
+        let sql = format!(
+            "SELECT raw_json FROM events WHERE kind IN (0, 1, 2, 5) AND signer IN ({placeholders})"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(signers.iter()), |row| {
+            row.get::<_, String>(0)
+        })?;
 
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             let auth = resolver.resolve(&ev);
             if auth.is_revoked_or_invalid_delegate || auth.logical_author != master {
                 continue;

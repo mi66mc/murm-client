@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, params, params_from_iter};
+use rusqlite::types::Value as SqlValue;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CoreError;
@@ -152,7 +153,7 @@ impl LocalStore {
             self.load_protection_sets(owned_pubkeys, active_profile)?;
 
         let mut stmt = self.conn.prepare(
-            "SELECT id, signer, kind, publication, received_at, LENGTH(CAST(raw_json AS BLOB)) FROM events",
+            "SELECT id, signer, kind, publication, received_at, COALESCE(size_bytes, LENGTH(CAST(raw_json AS BLOB))) FROM events",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -253,14 +254,50 @@ impl LocalStore {
             .filter(|s| !s.is_empty())
             .map(str::to_lowercase);
 
-        let mut stmt = self.conn.prepare(
+        let mut where_clauses: Vec<String> = Vec::new();
+        let mut sql_params: Vec<SqlValue> = Vec::new();
+
+        if !filter.kinds.is_empty() {
+            let ph = vec!["?"; filter.kinds.len()].join(", ");
+            where_clauses.push(format!("kind IN ({ph})"));
+            for &k in &filter.kinds {
+                sql_params.push(SqlValue::Integer(k));
+            }
+        }
+        let date_col = match filter.date_field {
+            CacheDateField::Received => "received_at",
+            CacheDateField::Created => "created_at",
+        };
+        if let Some(before) = filter.before_ts {
+            where_clauses.push(format!("{date_col} < ?"));
+            sql_params.push(SqlValue::Integer(before));
+        }
+        if let Some(after) = filter.after_ts {
+            where_clauses.push(format!("{date_col} >= ?"));
+            sql_params.push(SqlValue::Integer(after));
+        }
+        if let Some(ref s_needle) = signer_needle {
+            where_clauses.push("LOWER(signer) LIKE ?".to_string());
+            sql_params.push(SqlValue::Text(format!("%{s_needle}%")));
+        }
+
+        let where_sql = if where_clauses.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", where_clauses.join(" AND "))
+        };
+
+        let sql = format!(
             r#"
-            SELECT id, signer, kind, created_at, publication, revision, status, raw_json, received_at
+            SELECT id, signer, kind, created_at, publication, revision, status, received_at,
+                   title, preview, COALESCE(size_bytes, LENGTH(CAST(raw_json AS BLOB)))
             FROM events
+            {where_sql}
             ORDER BY received_at DESC, created_at DESC, id DESC
-            "#,
-        )?;
-        let rows = stmt.query_map([], |row| {
+            "#
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(sql_params.iter()), |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -269,8 +306,10 @@ impl LocalStore {
                 row.get::<_, Option<String>>(4)?,
                 row.get::<_, Option<i64>>(5)?,
                 row.get::<_, Option<String>>(6)?,
-                row.get::<_, String>(7)?,
-                row.get::<_, i64>(8)?,
+                row.get::<_, i64>(7)?,
+                row.get::<_, Option<String>>(8)?,
+                row.get::<_, Option<String>>(9)?,
+                row.get::<_, i64>(10)? as usize,
             ))
         })?;
 
@@ -281,31 +320,19 @@ impl LocalStore {
         let page_limit = filter.limit;
 
         for row in rows {
-            let (id, signer, kind, created_at, slug, revision, status, raw_json, received_at) =
-                row?;
-
-            if !filter.kinds.is_empty() && !filter.kinds.contains(&kind) {
-                continue;
-            }
-            let ts = match filter.date_field {
-                CacheDateField::Received => received_at,
-                CacheDateField::Created => created_at,
-            };
-            if let Some(before) = filter.before_ts {
-                if ts >= before {
-                    continue;
-                }
-            }
-            if let Some(after) = filter.after_ts {
-                if ts < after {
-                    continue;
-                }
-            }
-            if let Some(ref s_needle) = signer_needle {
-                if !signer.to_lowercase().contains(s_needle) {
-                    continue;
-                }
-            }
+            let (
+                id,
+                signer,
+                kind,
+                created_at,
+                slug,
+                revision,
+                status,
+                received_at,
+                title,
+                preview,
+                size_bytes,
+            ) = row?;
 
             let is_mine = owned_set.contains(&signer);
             let is_starred = slug
@@ -316,9 +343,6 @@ impl LocalStore {
             if filter.protect_own_and_starred && (is_mine || is_starred || is_queued || kind == 7) {
                 continue;
             }
-
-            let size_bytes = raw_json.len();
-            let (title, preview) = extract_title_and_preview(kind, &raw_json);
 
             if let Some(ref needle) = text_needle {
                 let matched = id.to_lowercase().contains(needle)
@@ -530,12 +554,56 @@ impl LocalStore {
     }
 }
 
-fn extract_title_and_preview(kind: i64, raw_json: &str) -> (Option<String>, Option<String>) {
+/// Lightweight indexed metadata extracted once on insert so browsing the downloaded cache
+/// and loading comment threads never scan or re-parse `raw_json` blobs.
+pub(super) struct EventIndexMeta {
+    pub thread_root: Option<String>,
+    pub reply_to: Option<String>,
+    pub title: Option<String>,
+    pub preview: Option<String>,
+}
+
+pub(super) fn extract_event_index_meta(kind: i64, raw_json: &str) -> EventIndexMeta {
     let Ok(val) = serde_json::from_str::<serde_json::Value>(raw_json) else {
-        return (None, None);
+        return EventIndexMeta {
+            thread_root: None,
+            reply_to: None,
+            title: None,
+            preview: None,
+        };
     };
     let header = val.get("header").and_then(|v| v.as_object());
     let content = val.get("content");
+
+    let (reply_to, thread_root) = if kind == 2 {
+        let r = header
+            .and_then(|h| h.get("reply_to"))
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string);
+        let root = header
+            .and_then(|h| h.get("root"))
+            .and_then(|v| v.as_str())
+            .map(ToString::to_string)
+            .or_else(|| r.clone());
+        (r, root)
+    } else {
+        (None, None)
+    };
+
+    let (title, preview) = extract_title_and_preview_from_parts(kind, header, content);
+    EventIndexMeta {
+        thread_root,
+        reply_to,
+        title,
+        preview,
+    }
+}
+
+fn extract_title_and_preview_from_parts(
+    kind: i64,
+    header: Option<&serde_json::Map<String, serde_json::Value>>,
+    content: Option<&serde_json::Value>,
+) -> (Option<String>, Option<String>) {
 
     match kind {
         0 => {

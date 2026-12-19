@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use murm_core::keys::{IdentityKey, list_profiles, load_profile, migrate_legacy_identity};
 use murm_core::store::LocalStore;
@@ -27,6 +27,7 @@ pub struct IdentityStatus {
 
 pub struct AppState {
     pub data_dir: PathBuf,
+    pub store: Arc<Mutex<LocalStore>>,
     pub unlocked_keys: Mutex<HashMap<String, IdentityKey>>,
     pub active_pubkey: Mutex<Option<String>>,
 }
@@ -45,9 +46,10 @@ impl AppState {
             }
         }
 
-        let persisted_active = LocalStore::open(&data_dir.join("murm.db"))
-            .ok()
-            .and_then(|s| s.get_active_pubkey().ok().flatten());
+        let store = LocalStore::open(&data_dir.join("murm.db"))
+            .unwrap_or_else(|_| LocalStore::open_in_memory().expect("in-memory fallback store"));
+
+        let persisted_active = store.get_active_pubkey().ok().flatten();
 
         let initial_active = match persisted_active {
             Some(pk) if profiles.iter().any(|p| p.pubkey == pk) => Some(pk),
@@ -56,13 +58,22 @@ impl AppState {
 
         Self {
             data_dir,
+            store: Arc::new(Mutex::new(store)),
             unlocked_keys: Mutex::new(unlocked_map),
             active_pubkey: Mutex::new(initial_active),
         }
     }
 
-    pub fn open_store(&self) -> Result<LocalStore, String> {
-        LocalStore::open(&self.data_dir.join("murm.db")).map_err(|e| e.to_string())
+    /// Acquires the shared SQLite `LocalStore` opened once at boot (zero per-IPC connection/DDL overhead).
+    pub fn open_store(&self) -> Result<MutexGuard<'_, LocalStore>, String> {
+        self.store
+            .lock()
+            .map_err(|_| "local store lock poisoned".to_string())
+    }
+
+    /// Clones the shared store handle for offloading blocking SQLite/crypto work to `spawn_blocking`.
+    pub fn store_handle(&self) -> Arc<Mutex<LocalStore>> {
+        Arc::clone(&self.store)
     }
 
     pub fn current_active_pubkey(&self) -> Result<Option<String>, String> {

@@ -66,6 +66,7 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
   const [subTab, setSubTab] = useState<DownloadedSubTab>("items");
   const [stats, setStats] = useState<CacheStats | null>(null);
   const [items, setItems] = useState<CachedEventSummary[]>([]);
+  const [pageProfiles, setPageProfiles] = useState<Record<string, AuthorProfile>>({});
   const [totalMatched, setTotalMatched] = useState(0);
   const [totalMatchedBytes, setTotalMatchedBytes] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -156,6 +157,13 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
       setTotalMatched(page.total_matched);
       setTotalMatchedBytes(page.total_matched_bytes);
       setHasMore(page.has_more);
+      const signers = Array.from(new Set(page.items.map((it) => it.signer)));
+      if (signers.length > 0) {
+        api
+          .getAuthorProfilesFor(signers)
+          .then((map) => setPageProfiles((prev) => ({ ...prev, ...map })))
+          .catch(() => {});
+      }
     } catch (err) {
       onNotify(String(err), true);
     } finally {
@@ -180,6 +188,13 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
       setTotalMatched(page.total_matched);
       setTotalMatchedBytes(page.total_matched_bytes);
       setHasMore(page.has_more);
+      const signers = Array.from(new Set(page.items.map((it) => it.signer)));
+      if (signers.length > 0) {
+        api
+          .getAuthorProfilesFor(signers)
+          .then((map) => setPageProfiles((prev) => ({ ...prev, ...map })))
+          .catch(() => {});
+      }
     } catch (err) {
       onNotify(String(err), true);
     } finally {
@@ -490,7 +505,7 @@ export const DownloadedView: React.FC<DownloadedViewProps> = ({
             ) : (
               <>
                 {items.map((item) => {
-                  const prof = authorProfiles[item.signer];
+                  const prof = pageProfiles[item.signer] ?? authorProfiles[item.signer];
                   return (
                     <div key={item.event_id} className="cache-row">
                       <div className="cache-row-main">

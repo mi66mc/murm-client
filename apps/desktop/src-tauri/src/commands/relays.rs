@@ -4,6 +4,7 @@ use murm_core::delegation::{KIND_DELEGATION, KIND_REVOCATION};
 use murm_core::discovery::KIND_RELAY_LIST;
 use murm_core::error::CoreError;
 use murm_core::event::Event;
+use murm_core::keys::list_profiles;
 use murm_core::publication::{
     KIND_PUBLICATION, Publication, parse_publication, resolve_current_publications,
 };
@@ -16,7 +17,9 @@ use murm_core::transport::{
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
+use tokio::task::JoinSet;
 
+use crate::commands::hydration::hydrate_events_metadata;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Serialize)]
@@ -145,17 +148,36 @@ pub async fn sync_all_relays(state: State<'_, AppState>) -> Result<Vec<RelaySync
         (settings, relays)
     };
 
-    let full_filters = vec![Filter {
-        kinds: Some(vec![
-            KIND_PROFILE,
-            KIND_PUBLICATION,
-            KIND_COMMENT,
-            KIND_RELAY_LIST,
-            KIND_DELEGATION,
-            KIND_REVOCATION,
-        ]),
+    if relays.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    // Scoped sync: pull kind:1 publications + ALL own-profile account events (profiles,
+    // delegations, revocations, relay lists, comments) without vacuuming strangers' kind 0/2/5/6/7.
+    let owned_signers: Vec<String> = list_profiles(&state.data_dir)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.pubkey)
+        .collect();
+
+    let mut full_filters = vec![Filter {
+        kinds: Some(vec![KIND_PUBLICATION]),
         ..Default::default()
     }];
+    if !owned_signers.is_empty() {
+        full_filters.push(Filter {
+            kinds: Some(vec![
+                KIND_PROFILE,
+                KIND_PUBLICATION,
+                KIND_COMMENT,
+                KIND_RELAY_LIST,
+                KIND_DELEGATION,
+                KIND_REVOCATION,
+            ]),
+            signers: Some(owned_signers),
+            ..Default::default()
+        });
+    }
     let fallback_filters = vec![Filter {
         kinds: Some(vec![KIND_PUBLICATION]),
         ..Default::default()
@@ -163,97 +185,155 @@ pub async fn sync_all_relays(state: State<'_, AppState>) -> Result<Vec<RelaySync
     let full_hash = compute_filter_hash(&full_filters).map_err(|e| e.to_string())?;
     let fallback_hash = compute_filter_hash(&fallback_filters).map_err(|e| e.to_string())?;
 
-    let mut reports = Vec::with_capacity(relays.len());
-    for relay in relays {
-        let client = match RelayClient::new(&relay.base_url, &settings) {
-            Ok(c) => c,
-            Err(err) => {
-                reports.push(RelaySyncReport {
-                    relay_id: relay.id,
-                    relay_name: relay.name,
-                    new_events: 0,
-                    ok: false,
-                    error: Some(err.to_string()),
-                });
-                continue;
-            }
-        };
+    // Sync all enabled relays concurrently so a slow/offline .onion relay never blocks others.
+    let mut join_set = JoinSet::new();
+    for relay in relays.clone() {
+        let store_handle = state.store_handle();
+        let settings_owned = settings.clone();
+        let full_filters_owned = full_filters.clone();
+        let fallback_filters_owned = fallback_filters.clone();
+        let full_hash_owned = full_hash.clone();
+        let fallback_hash_owned = fallback_hash.clone();
 
-        let mut active_filters = full_filters.clone();
-        let mut active_hash = full_hash.clone();
-        let mut used_fallback = false;
-        let mut cursor = {
-            let store = state.open_store()?;
-            store
-                .get_sync_cursor(&relay.base_url, &active_hash)
-                .map_err(|e| e.to_string())?
-        };
-
-        let mut new_events = 0usize;
-        let mut sync_err: Option<String> = None;
-        let mut pages = 0usize;
-
-        while pages < 50 {
-            pages += 1;
-            let req = SyncRequest {
-                filters: active_filters.clone(),
-                cursor: cursor.clone(),
-                limit: 100,
+        join_set.spawn(async move {
+            let client = match RelayClient::new(&relay.base_url, &settings_owned) {
+                Ok(c) => c,
+                Err(err) => {
+                    return (
+                        RelaySyncReport {
+                            relay_id: relay.id,
+                            relay_name: relay.name,
+                            new_events: 0,
+                            ok: false,
+                            error: Some(err.to_string()),
+                        },
+                        Vec::new(),
+                    );
+                }
             };
-            match client.sync_events(&req).await {
-                Ok(resp) => {
-                    let store = state.open_store()?;
-                    for ev in &resp.events {
-                        if store.put_verified_event(ev).map_err(|e| e.to_string())? {
-                            new_events += 1;
+
+            let mut active_filters = full_filters_owned;
+            let mut active_hash = full_hash_owned;
+            let mut used_fallback = false;
+            let mut cursor = match store_handle.lock() {
+                Ok(store) => store
+                    .get_sync_cursor(&relay.base_url, &active_hash)
+                    .ok()
+                    .flatten(),
+                Err(_) => None,
+            };
+
+            let mut new_events = 0usize;
+            let mut synced_events: Vec<Event> = Vec::new();
+            let mut sync_err: Option<String> = None;
+            let mut pages = 0usize;
+
+            while pages < 50 {
+                pages += 1;
+                let req = SyncRequest {
+                    filters: active_filters.clone(),
+                    cursor: cursor.clone(),
+                    limit: 100,
+                };
+                match client.sync_events(&req).await {
+                    Ok(resp) => {
+                        let store_res = match store_handle.lock() {
+                            Ok(store) => {
+                                let mut err_opt = None;
+                                for ev in &resp.events {
+                                    match store.put_verified_event(ev) {
+                                        Ok(true) => new_events += 1,
+                                        Ok(false) => {}
+                                        Err(e) => {
+                                            err_opt = Some(e.to_string());
+                                            break;
+                                        }
+                                    }
+                                }
+                                if err_opt.is_none() {
+                                    if let Err(e) = store.save_sync_cursor(
+                                        &relay.base_url,
+                                        &active_hash,
+                                        &resp.cursor,
+                                    ) {
+                                        err_opt = Some(e.to_string());
+                                    }
+                                }
+                                err_opt
+                            }
+                            Err(_) => Some("local store lock poisoned".to_string()),
+                        };
+                        if let Some(e) = store_res {
+                            sync_err = Some(e);
+                            break;
+                        }
+                        synced_events.extend(resp.events);
+                        cursor = Some(resp.cursor);
+                        if !resp.has_more {
+                            break;
                         }
                     }
-                    store
-                        .save_sync_cursor(&relay.base_url, &active_hash, &resp.cursor)
-                        .map_err(|e| e.to_string())?;
-                    cursor = Some(resp.cursor);
-                    if !resp.has_more {
+                    Err(CoreError::RelayProblem { ref code, .. }) if code == "cursor_expired" => {
+                        if let Ok(store) = store_handle.lock() {
+                            let _ = store.clear_sync_cursor(&relay.base_url, &active_hash);
+                        }
+                        cursor = None;
+                    }
+                    Err(CoreError::RelayProblem { ref code, .. })
+                        if !used_fallback
+                            && (code == "unsupported_kind" || code == "invalid_filter") =>
+                    {
+                        used_fallback = true;
+                        active_filters = fallback_filters_owned.clone();
+                        active_hash = fallback_hash_owned.clone();
+                        cursor = match store_handle.lock() {
+                            Ok(store) => store
+                                .get_sync_cursor(&relay.base_url, &active_hash)
+                                .ok()
+                                .flatten(),
+                            Err(_) => None,
+                        };
+                    }
+                    Err(err) => {
+                        sync_err = Some(err.to_string());
                         break;
                     }
                 }
-                Err(CoreError::RelayProblem { ref code, .. }) if code == "cursor_expired" => {
-                    let store = state.open_store()?;
-                    store
-                        .clear_sync_cursor(&relay.base_url, &active_hash)
-                        .map_err(|e| e.to_string())?;
-                    cursor = None;
-                }
-                Err(CoreError::RelayProblem { ref code, .. })
-                    if !used_fallback
-                        && (code == "unsupported_kind" || code == "invalid_filter") =>
-                {
-                    used_fallback = true;
-                    active_filters = fallback_filters.clone();
-                    active_hash = fallback_hash.clone();
-                    let store = state.open_store()?;
-                    cursor = store
-                        .get_sync_cursor(&relay.base_url, &active_hash)
-                        .map_err(|e| e.to_string())?;
-                }
-                Err(err) => {
-                    sync_err = Some(err.to_string());
-                    break;
+            }
+
+            if sync_err.is_none() {
+                if let Ok(store) = store_handle.lock() {
+                    let _ = store.mark_relay_synced(&relay.base_url);
                 }
             }
-        }
 
-        if sync_err.is_none() {
-            let store = state.open_store()?;
-            let _ = store.mark_relay_synced(&relay.base_url);
-        }
-
-        reports.push(RelaySyncReport {
-            relay_id: relay.id,
-            relay_name: relay.name,
-            new_events,
-            ok: sync_err.is_none(),
-            error: sync_err,
+            (
+                RelaySyncReport {
+                    relay_id: relay.id,
+                    relay_name: relay.name,
+                    new_events,
+                    ok: sync_err.is_none(),
+                    error: sync_err,
+                },
+                synced_events,
+            )
         });
+    }
+
+    let mut reports = Vec::with_capacity(relays.len());
+    let mut all_synced = Vec::new();
+    while let Some(res) = join_set.join_next().await {
+        if let Ok((report, evs)) = res {
+            reports.push(report);
+            all_synced.extend(evs);
+        }
+    }
+    reports.sort_by_key(|r| r.relay_id);
+
+    // On-demand batch hydration of missing kind:0 profiles & referenced kind:6/7 delegations
+    // strictly for authors that appeared in the newly synced events.
+    if !all_synced.is_empty() {
+        hydrate_events_metadata(&state, &settings, &relays, &all_synced).await;
     }
 
     Ok(reports)
@@ -304,28 +384,14 @@ pub async fn query_relays(
     let mut reports: Vec<RelayQueryReport> = Vec::with_capacity(target_relays.len());
     let is_continuation = !request.cursors.is_empty();
 
-    for relay in target_relays {
+    // Query target relays concurrently so slow or unreachable relays do not stall fast ones.
+    let mut join_set = JoinSet::new();
+    for relay in target_relays.clone() {
         if is_continuation && !request.cursors.contains_key(&relay.id) {
             continue;
         }
         let cursor = request.cursors.get(&relay.id).cloned();
-
-        let client = match RelayClient::new(&relay.base_url, &settings) {
-            Ok(c) => c,
-            Err(err) => {
-                reports.push(RelayQueryReport {
-                    relay_id: relay.id,
-                    relay_name: relay.name,
-                    fetched: 0,
-                    newly_cached: 0,
-                    has_more: false,
-                    ok: false,
-                    error: Some(err.to_string()),
-                });
-                continue;
-            }
-        };
-
+        let settings_owned = settings.clone();
         let query = EventQuery {
             filters: filters.clone(),
             limit,
@@ -333,7 +399,29 @@ pub async fn query_relays(
             view: view_str.clone(),
         };
 
-        match client.query_events(&query).await {
+        join_set.spawn(async move {
+            let client = match RelayClient::new(&relay.base_url, &settings_owned) {
+                Ok(c) => c,
+                Err(err) => {
+                    return (
+                        relay.id,
+                        relay.name,
+                        Err(err.to_string()),
+                    );
+                }
+            };
+            match client.query_events(&query).await {
+                Ok(resp) => (relay.id, relay.name, Ok(resp)),
+                Err(err) => (relay.id, relay.name, Err(err.to_string())),
+            }
+        });
+    }
+
+    while let Some(res) = join_set.join_next().await {
+        let Ok((relay_id, relay_name, outcome)) = res else {
+            continue;
+        };
+        match outcome {
             Ok(resp) => {
                 let store = state.open_store()?;
                 let mut newly_cached = 0usize;
@@ -346,11 +434,11 @@ pub async fn query_relays(
                 }
                 let has_more = resp.next_cursor.is_some();
                 if let Some(next_c) = resp.next_cursor {
-                    next_cursors.insert(relay.id, next_c);
+                    next_cursors.insert(relay_id, next_c);
                 }
                 reports.push(RelayQueryReport {
-                    relay_id: relay.id,
-                    relay_name: relay.name,
+                    relay_id,
+                    relay_name,
                     fetched,
                     newly_cached,
                     has_more,
@@ -358,18 +446,26 @@ pub async fn query_relays(
                     error: None,
                 });
             }
-            Err(err) => {
+            Err(err_msg) => {
                 reports.push(RelayQueryReport {
-                    relay_id: relay.id,
-                    relay_name: relay.name,
+                    relay_id,
+                    relay_name,
                     fetched: 0,
                     newly_cached: 0,
                     has_more: false,
                     ok: false,
-                    error: Some(err.to_string()),
+                    error: Some(err_msg),
                 });
             }
         }
+    }
+    reports.sort_by_key(|r| r.relay_id);
+
+    // Batch-fetch missing kind:0 author profiles & referenced kind:6/7 delegations on demand
+    // so Latest 10 and filtered relay queries show author names without requiring a full Sync.
+    let collected_vec: Vec<Event> = collected_events.values().cloned().collect();
+    if !collected_vec.is_empty() {
+        hydrate_events_metadata(&state, &settings, &target_relays, &collected_vec).await;
     }
 
     let resolver = {

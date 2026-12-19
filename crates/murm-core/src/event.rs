@@ -161,6 +161,17 @@ impl UnsignedEvent {
 }
 
 impl Event {
+    /// Deserializes a previously verified event stored locally in SQLite without re-running
+    /// JCS canonicalization, SHA-256, or ML-DSA-65 signature verification.
+    ///
+    /// # Safety / Trust Boundary
+    /// MUST ONLY be used for rows already verified via `from_strict_json_bytes` / `from_json_value`
+    /// prior to local insertion. NEVER use on untrusted network or `.murm` bundle input.
+    pub fn from_stored_json(raw: &str) -> Result<Self, CoreError> {
+        serde_json::from_str::<Self>(raw)
+            .map_err(|e| CoreError::Storage(format!("corrupt stored event JSON: {e}")))
+    }
+
     /// Parses UTF-8 JSON bytes strictly (MIP-01) and verifies envelope, signer binding, ID,
     /// and ML-DSA-65 signature (MIP-02).
     pub fn from_strict_json_bytes(bytes: &[u8]) -> Result<Self, CoreError> {

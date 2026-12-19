@@ -35,7 +35,7 @@ impl LocalStore {
         let mut events_with_pubs: Vec<(Event, Publication)> = Vec::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             let auth = resolver.resolve(&ev);
             if auth.is_revoked_or_invalid_delegate {
                 continue;

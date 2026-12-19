@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use murm_core::event::Event;
 use murm_core::json::JsonValue;
 use murm_core::publication::PublicationStatus;
 use murm_core::social::{
@@ -10,7 +11,9 @@ use murm_core::store::{coarsen_timestamp, unix_now};
 use murm_core::transport::{EventQuery, Filter, HeaderCondition, RelayClient};
 use serde::{Deserialize, Serialize};
 use tauri::State;
+use tokio::task::JoinSet;
 
+use crate::commands::hydration::hydrate_events_metadata;
 use crate::commands::publications::{PublishResult, deliver_event_to_enabled_relays};
 use crate::state::AppState;
 
@@ -57,6 +60,17 @@ pub fn get_author_profiles_map(
 ) -> Result<HashMap<String, AuthorProfile>, String> {
     let store = state.open_store()?;
     store.list_author_profiles_map().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_author_profiles_for(
+    state: State<'_, AppState>,
+    signers: Vec<String>,
+) -> Result<HashMap<String, AuthorProfile>, String> {
+    let store = state.open_store()?;
+    store
+        .list_author_profiles_for_signers(&signers)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -240,40 +254,65 @@ pub async fn fetch_comments_from_relays(
 
     let mut fetched = 0usize;
     let mut newly_cached = 0usize;
+    let mut fetched_events: Vec<Event> = Vec::new();
     let mut errors = Vec::new();
 
-    for relay in relays {
-        let client = match RelayClient::new(&relay.base_url, &settings) {
-            Ok(c) => c,
-            Err(err) => {
-                errors.push(format!("{}: {err}", relay.name));
-                continue;
-            }
-        };
-        let mut cursor: Option<String> = None;
-        for _page in 0..5 {
-            let mut paged_query = query.clone();
-            paged_query.cursor = cursor.clone();
-            match client.query_events(&paged_query).await {
-                Ok(resp) => {
-                    fetched += resp.events.len();
-                    let store = state.open_store()?;
-                    for ev in &resp.events {
-                        if store.put_verified_event(ev).map_err(|e| e.to_string())? {
-                            newly_cached += 1;
+    // Query all enabled relays concurrently instead of blocking on a single slow relay.
+    let mut join_set = JoinSet::new();
+    for relay in relays.clone() {
+        let settings_owned = settings.clone();
+        let query_owned = query.clone();
+        join_set.spawn(async move {
+            let client = match RelayClient::new(&relay.base_url, &settings_owned) {
+                Ok(c) => c,
+                Err(err) => return (relay.name, Vec::new(), Some(err.to_string())),
+            };
+            let mut cursor: Option<String> = None;
+            let mut relay_events = Vec::new();
+            let mut relay_err = None;
+            for _page in 0..5 {
+                let mut paged_query = query_owned.clone();
+                paged_query.cursor = cursor.clone();
+                match client.query_events(&paged_query).await {
+                    Ok(resp) => {
+                        relay_events.extend(resp.events);
+                        cursor = resp.next_cursor;
+                        if cursor.is_none() {
+                            break;
                         }
                     }
-                    cursor = resp.next_cursor;
-                    if cursor.is_none() {
+                    Err(err) => {
+                        relay_err = Some(err.to_string());
                         break;
                     }
                 }
-                Err(err) => {
-                    errors.push(format!("{}: {err}", relay.name));
-                    break;
+            }
+            (relay.name, relay_events, relay_err)
+        });
+    }
+
+    while let Some(res) = join_set.join_next().await {
+        let Ok((relay_name, evs, err_opt)) = res else {
+            continue;
+        };
+        if let Some(err) = err_opt {
+            errors.push(format!("{relay_name}: {err}"));
+        }
+        fetched += evs.len();
+        if !evs.is_empty() {
+            let store = state.open_store()?;
+            for ev in &evs {
+                if store.put_verified_event(ev).map_err(|e| e.to_string())? {
+                    newly_cached += 1;
                 }
             }
+            fetched_events.extend(evs);
         }
+    }
+
+    // Batch-hydrate missing kind:0 commenter profiles & referenced kind:6/7 delegations on demand.
+    if !fetched_events.is_empty() {
+        hydrate_events_metadata(&state, &settings, &relays, &fetched_events).await;
     }
 
     let store = state.open_store()?;

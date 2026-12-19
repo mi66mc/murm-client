@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs::File;
 use std::path::PathBuf;
 
@@ -7,8 +8,14 @@ use murm_core::event::Event;
 use murm_core::keys::{list_profiles, load_profile};
 use murm_core::pow::mine_event_pow;
 use murm_core::publication::{KIND_PUBLICATION, PublicationDraft, PublicationStatus};
+use murm_core::social::KIND_PROFILE;
 use murm_core::store::{ClientSettings, LocalStore, coarsen_timestamp, unix_now};
-use murm_core::transport::{Filter, RelayClient, SyncRequest, compute_filter_hash};
+use murm_core::transport::{
+    EventQuery, Filter, RelayClient, SyncRequest, compute_filter_hash,
+};
+
+/// Upper bound on sync pages per relay to prevent an infinite loop from a malicious relay.
+const MAX_CLI_SYNC_PAGES: usize = 50;
 
 pub fn resolve_active_pubkey(data_dir: &PathBuf, store: &LocalStore) -> Result<String, CoreError> {
     let profiles = list_profiles(data_dir)?;
@@ -162,8 +169,9 @@ pub async fn handle_sync(
         };
         let mut cursor = store.get_sync_cursor(&relay.base_url, &filter_hash)?;
         let mut imported = 0usize;
+        let mut synced_signers = HashSet::new();
 
-        loop {
+        for _page in 0..MAX_CLI_SYNC_PAGES {
             let req = SyncRequest {
                 filters: filters.clone(),
                 cursor: cursor.clone(),
@@ -172,6 +180,7 @@ pub async fn handle_sync(
             match client.sync_events(&req).await {
                 Ok(resp) => {
                     for ev in &resp.events {
+                        synced_signers.insert(ev.signer.clone());
                         if store.put_verified_event(ev)? {
                             imported += 1;
                         }
@@ -192,6 +201,30 @@ pub async fn handle_sync(
                 }
             }
         }
+
+        // Batch-fetch missing kind:0 author profiles strictly for authors synced in this batch.
+        let missing_authors: Vec<String> = synced_signers
+            .into_iter()
+            .filter(|pk| !store.has_cached_profile_for_signer(pk).unwrap_or(false))
+            .collect();
+        for chunk in missing_authors.chunks(50) {
+            let q = EventQuery {
+                filters: vec![Filter {
+                    kinds: Some(vec![KIND_PROFILE]),
+                    signers: Some(chunk.to_vec()),
+                    ..Default::default()
+                }],
+                limit: 100,
+                cursor: None,
+                view: Some("current".to_string()),
+            };
+            if let Ok(resp) = client.query_events(&q).await {
+                for ev in &resp.events {
+                    let _ = store.put_verified_event(ev);
+                }
+            }
+        }
+
         let _ = store.mark_relay_synced(&relay.base_url);
         println!("synced {}: {} new events", relay.name, imported);
     }

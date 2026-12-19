@@ -19,20 +19,33 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
   onNotify,
 }) => {
   const [comments, setComments] = useState<Comment[]>([]);
+  const [extraProfiles, setExtraProfiles] = useState<Record<string, AuthorProfile>>({});
   const [visibleCount, setVisibleCount] = useState(25);
   const [loading, setLoading] = useState(false);
   const [posting, setPosting] = useState(false);
   const [body, setBody] = useState("");
   const [replyTarget, setReplyTarget] = useState<Comment | null>(null);
 
+  const hydrateCommenterProfiles = useCallback(async (list: Comment[]) => {
+    const signers = Array.from(new Set(list.map((c) => c.logical_author)));
+    if (signers.length === 0) return;
+    try {
+      const map = await api.getAuthorProfilesFor(signers);
+      setExtraProfiles((prev) => ({ ...prev, ...map }));
+    } catch {
+      // ignore if unavailable
+    }
+  }, []);
+
   const loadLocal = useCallback(async () => {
     try {
       const list = await api.listComments(rootEventId, false);
       setComments(list);
+      await hydrateCommenterProfiles(list);
     } catch {
       setComments([]);
     }
-  }, [rootEventId]);
+  }, [rootEventId, hydrateCommenterProfiles]);
 
   useEffect(() => {
     setReplyTarget(null);
@@ -46,6 +59,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
     try {
       const res = await api.fetchCommentsFromRelays(rootEventId);
       setComments(res.comments);
+      await hydrateCommenterProfiles(res.comments);
       if (res.errors.length > 0 && res.fetched === 0) {
         onNotify(`Comment fetch error: ${res.errors[0]}`, true);
       } else {
@@ -167,7 +181,7 @@ export const CommentsSection: React.FC<CommentsSectionProps> = ({
       ) : (
         <div className="comment-list">
           {comments.slice(0, visibleCount).map((c) => {
-            const prof = authorProfiles[c.logical_author];
+            const prof = extraProfiles[c.logical_author] ?? authorProfiles[c.logical_author];
             const isNested = c.reply_to !== rootEventId && commentById.has(c.reply_to);
             const isMine =
               activePubkey !== null &&

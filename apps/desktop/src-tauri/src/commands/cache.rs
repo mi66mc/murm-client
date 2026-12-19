@@ -25,16 +25,23 @@ pub fn get_cache_stats(state: State<'_, AppState>) -> Result<CacheStats, String>
 }
 
 #[tauri::command]
-pub fn list_cached_events(
+pub async fn list_cached_events(
     state: State<'_, AppState>,
     filter: CacheFilter,
 ) -> Result<CachedEventsPage, String> {
     let owned = owned_pubkeys(&state);
     let active = state.current_active_pubkey()?;
-    let store = state.open_store()?;
-    store
-        .list_cached_events_page(&filter, &owned, active.as_deref())
-        .map_err(|e| e.to_string())
+    let store_handle = state.store_handle();
+    tokio::task::spawn_blocking(move || {
+        let store = store_handle
+            .lock()
+            .map_err(|_| "local store lock poisoned".to_string())?;
+        store
+            .list_cached_events_page(&filter, &owned, active.as_deref())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("cache worker failed: {e}"))?
 }
 
 #[tauri::command]
@@ -46,17 +53,24 @@ pub fn delete_cached_event(state: State<'_, AppState>, event_id: String) -> Resu
 }
 
 #[tauri::command]
-pub fn purge_cached_events(
+pub async fn purge_cached_events(
     state: State<'_, AppState>,
     filter: CacheFilter,
     vacuum: bool,
 ) -> Result<CachePurgeReport, String> {
     let owned = owned_pubkeys(&state);
     let active = state.current_active_pubkey()?;
-    let store = state.open_store()?;
-    store
-        .purge_cached_events(&filter, &owned, active.as_deref(), vacuum)
-        .map_err(|e| e.to_string())
+    let store_handle = state.store_handle();
+    tokio::task::spawn_blocking(move || {
+        let store = store_handle
+            .lock()
+            .map_err(|_| "local store lock poisoned".to_string())?;
+        store
+            .purge_cached_events(&filter, &owned, active.as_deref(), vacuum)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("purge worker failed: {e}"))?
 }
 
 #[tauri::command]
@@ -77,14 +91,21 @@ pub fn save_cleanup_schedule(
 }
 
 #[tauri::command]
-pub fn run_cleanup_schedule(
+pub async fn run_cleanup_schedule(
     state: State<'_, AppState>,
     force: bool,
 ) -> Result<CachePurgeReport, String> {
     let owned = owned_pubkeys(&state);
     let active = state.current_active_pubkey()?;
-    let store = state.open_store()?;
-    store
-        .run_scheduled_cleanup(&owned, active.as_deref(), force)
-        .map_err(|e| e.to_string())
+    let store_handle = state.store_handle();
+    tokio::task::spawn_blocking(move || {
+        let store = store_handle
+            .lock()
+            .map_err(|_| "local store lock poisoned".to_string())?;
+        store
+            .run_scheduled_cleanup(&owned, active.as_deref(), force)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("cleanup worker failed: {e}"))?
 }

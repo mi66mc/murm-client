@@ -150,6 +150,8 @@ export const api = {
   // MIP-11 Profiles & Comments
   getAuthorProfilesMap: () =>
     invoke<Record<string, AuthorProfile>>("get_author_profiles_map"),
+  getAuthorProfilesFor: (signers: string[]) =>
+    invoke<Record<string, AuthorProfile>>("get_author_profiles_for", { signers }),
   publishProfile: (input: PublishProfileInput) =>
     invoke<PublishResult>("publish_profile", { input }),
   withdrawProfile: (offlineOnly: boolean) =>

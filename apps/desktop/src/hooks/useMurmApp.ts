@@ -152,7 +152,7 @@ export function useMurmApp() {
 
       const feedPageLimit = appliedLocalLimit ?? LOCAL_PAGE_SIZE;
       const searchParam = debouncedSearch || undefined;
-      const [feedPage, myPage, starredPage, starsList, draftList, queued, profilesMap, cacheStats] =
+      const [feedPage, myPage, starredPage, starsList, draftList, queued, cacheStats] =
         await Promise.all([
           api.queryLocalPublicationsPage({
             filters: feedFilters,
@@ -181,9 +181,24 @@ export function useMurmApp() {
           api.listStarredKeys(),
           api.listDrafts(),
           api.listOutbox(),
-          api.getAuthorProfilesMap(),
           api.getCacheStats(),
         ]);
+
+      // Fetch kind:0 author profiles strictly for visible authors + local profiles
+      // (avoiding sending the entire SQLite profile table over IPC).
+      const visibleSigners = new Set<string>();
+      for (const p of activeId.profiles) {
+        visibleSigners.add(p.pubkey);
+      }
+      for (const list of [feedPage.items, myPage.items, starredPage.items]) {
+        for (const it of list) {
+          visibleSigners.add(it.current.logical_author || it.current.signer);
+        }
+      }
+      const profilesMap =
+        visibleSigners.size > 0
+          ? await api.getAuthorProfilesFor(Array.from(visibleSigners))
+          : {};
 
       setFeedItems(feedPage.items);
       setFeedTotal(feedPage.total);
@@ -197,7 +212,7 @@ export function useMurmApp() {
       setStarredKeys(starsList);
       setDrafts(draftList);
       setOutbox(queued);
-      setAuthorProfiles(profilesMap);
+      setAuthorProfiles((prev) => ({ ...prev, ...profilesMap }));
       setCachedCount(cacheStats.total_events);
     },
     [appliedLocalFilters, appliedLocalView, appliedLocalLimit, showAllMyProfiles, debouncedSearch]
@@ -295,6 +310,13 @@ export function useMurmApp() {
         setFeedItems((prev) => [...prev, ...page.items]);
         setFeedTotal(page.total);
         setFeedHasMore(page.has_more);
+        const signers = Array.from(
+          new Set(page.items.map((it) => it.current.logical_author || it.current.signer))
+        );
+        if (signers.length > 0) {
+          const extraProfiles = await api.getAuthorProfilesFor(signers);
+          setAuthorProfiles((prev) => ({ ...prev, ...extraProfiles }));
+        }
       } else if (section === "mine") {
         const mySigners = showAllMyProfiles
           ? activeId.profiles.map((p) => p.pubkey)
@@ -324,6 +346,13 @@ export function useMurmApp() {
         setStarredItems((prev) => [...prev, ...page.items]);
         setStarredTotal(page.total);
         setStarredHasMore(page.has_more);
+        const signers = Array.from(
+          new Set(page.items.map((it) => it.current.logical_author || it.current.signer))
+        );
+        if (signers.length > 0) {
+          const extraProfiles = await api.getAuthorProfilesFor(signers);
+          setAuthorProfiles((prev) => ({ ...prev, ...extraProfiles }));
+        }
       }
     } catch (err) {
       notify(String(err), true);
@@ -372,6 +401,13 @@ export function useMurmApp() {
       setRelayQueryItems(resp.items);
       setRelayQueryCursors(resp.next_cursors);
       setActiveRelayQuerySpec({ filters, limit: 10, view: "current", relayId: null });
+      const relaySigners = Array.from(
+        new Set(resp.items.map((it) => it.current.logical_author || it.current.signer))
+      );
+      if (relaySigners.length > 0) {
+        const extra = await api.getAuthorProfilesFor(relaySigners);
+        setAuthorProfiles((prev) => ({ ...prev, ...extra }));
+      }
       await loadCollections();
 
       const failures = resp.reports.filter((r) => !r.ok);
@@ -418,6 +454,13 @@ export function useMurmApp() {
         view: state.view,
         relayId: state.relayId,
       });
+      const relaySigners = Array.from(
+        new Set(resp.items.map((it) => it.current.logical_author || it.current.signer))
+      );
+      if (relaySigners.length > 0) {
+        const extra = await api.getAuthorProfilesFor(relaySigners);
+        setAuthorProfiles((prev) => ({ ...prev, ...extra }));
+      }
       await loadCollections();
 
       const failures = resp.reports.filter((r) => !r.ok);
@@ -457,6 +500,13 @@ export function useMurmApp() {
         return merged;
       });
       setRelayQueryCursors(resp.next_cursors);
+      const relaySigners = Array.from(
+        new Set(resp.items.map((it) => it.current.logical_author || it.current.signer))
+      );
+      if (relaySigners.length > 0) {
+        const extra = await api.getAuthorProfilesFor(relaySigners);
+        setAuthorProfiles((prev) => ({ ...prev, ...extra }));
+      }
       await loadCollections();
       notify(`Loaded ${resp.items.length} more result(s).`);
     } catch (err) {

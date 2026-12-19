@@ -8,6 +8,7 @@ use crate::publication::{
     resolve_current_publications,
 };
 
+use super::cache::extract_event_index_meta;
 use super::social::extract_versioned_slot;
 use super::{LocalStore, unix_now};
 
@@ -29,11 +30,15 @@ impl LocalStore {
             None => (None, None, None),
         };
 
+        let meta = extract_event_index_meta(event.kind, &canonical);
+        let size_bytes = canonical.len() as i64;
+
         let inserted = self.conn.execute(
             r#"
             INSERT OR IGNORE INTO events
-                (id, signer, kind, created_at, publication, revision, status, raw_json, received_at)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                (id, signer, kind, created_at, publication, revision, status, raw_json, received_at,
+                 thread_root, reply_to, title, preview, size_bytes)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
             "#,
             params![
                 event.id,
@@ -44,7 +49,12 @@ impl LocalStore {
                 rev,
                 status,
                 canonical,
-                now
+                now,
+                meta.thread_root,
+                meta.reply_to,
+                meta.title,
+                meta.preview,
+                size_bytes
             ],
         )? > 0;
 
@@ -159,7 +169,7 @@ impl LocalStore {
             )
             .optional()?;
         match raw {
-            Some(json) => Ok(Some(Event::from_strict_json_bytes(json.as_bytes())?)),
+            Some(json) => Ok(Some(Event::from_stored_json(&json)?)),
             None => Ok(None),
         }
     }
@@ -173,7 +183,7 @@ impl LocalStore {
         let mut events = Vec::new();
         for raw in rows {
             let raw = raw?;
-            events.push(Event::from_strict_json_bytes(raw.as_bytes())?);
+            events.push(Event::from_stored_json(&raw)?);
         }
         Ok(events)
     }
@@ -187,7 +197,7 @@ impl LocalStore {
         let mut events = Vec::new();
         for raw in rows {
             let raw = raw?;
-            events.push(Event::from_strict_json_bytes(raw.as_bytes())?);
+            events.push(Event::from_stored_json(&raw)?);
         }
         Ok(events)
     }
@@ -208,7 +218,7 @@ impl LocalStore {
         let mut pubs = Vec::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             let auth = resolver.resolve(&ev);
             if auth.is_revoked_or_invalid_delegate {
                 continue;
@@ -278,7 +288,7 @@ impl LocalStore {
         let mut revs = Vec::new();
         for raw in rows {
             let raw = raw?;
-            let ev = Event::from_strict_json_bytes(raw.as_bytes())?;
+            let ev = Event::from_stored_json(&raw)?;
             let auth = resolver.resolve(&ev);
             if auth.is_revoked_or_invalid_delegate {
                 continue;

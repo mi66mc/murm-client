@@ -124,17 +124,24 @@ pub fn query_local_publications(
 }
 
 #[tauri::command]
-pub fn query_local_publications_page(
+pub async fn query_local_publications_page(
     state: State<'_, AppState>,
     mut options: LocalQueryOptions,
 ) -> Result<LocalQueryPage, String> {
     if options.starred_by_profile.as_deref() == Some("__active__") {
         options.starred_by_profile = Some(state.active_profile_scope()?);
     }
-    let store = state.open_store()?;
-    store
-        .query_local_publications_page(&options)
-        .map_err(|e| e.to_string())
+    let store_handle = state.store_handle();
+    tokio::task::spawn_blocking(move || {
+        let store = store_handle
+            .lock()
+            .map_err(|_| "local store lock poisoned".to_string())?;
+        store
+            .query_local_publications_page(&options)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("query worker failed: {e}"))?
 }
 
 #[tauri::command]
@@ -386,55 +393,77 @@ pub async fn retry_outbox(state: State<'_, AppState>) -> Result<Vec<RelayDeliver
 }
 
 #[tauri::command]
-pub fn export_bundle_string(state: State<'_, AppState>) -> Result<String, String> {
-    let store = state.open_store()?;
-    let events = store.list_all_events().map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    export_bundle_ndjson(&events, &mut out).map_err(|e| e.to_string())?;
-    String::from_utf8(out).map_err(|e| e.to_string())
+pub async fn export_bundle_string(state: State<'_, AppState>) -> Result<String, String> {
+    let store_handle = state.store_handle();
+    tokio::task::spawn_blocking(move || {
+        let store = store_handle
+            .lock()
+            .map_err(|_| "local store lock poisoned".to_string())?;
+        let events = store.list_all_events().map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        export_bundle_ndjson(&events, &mut out).map_err(|e| e.to_string())?;
+        String::from_utf8(out).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("export worker failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn export_my_posts_bundle(state: State<'_, AppState>) -> Result<String, String> {
+pub async fn export_my_posts_bundle(state: State<'_, AppState>) -> Result<String, String> {
     let active = state
         .current_active_pubkey()?
         .ok_or_else(|| "no active profile selected".to_string())?;
-    let store = state.open_store()?;
-    let events = store
-        .list_events_by_signer(&active)
-        .map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    export_bundle_ndjson(&events, &mut out).map_err(|e| e.to_string())?;
-    String::from_utf8(out).map_err(|e| e.to_string())
+    let store_handle = state.store_handle();
+    tokio::task::spawn_blocking(move || {
+        let store = store_handle
+            .lock()
+            .map_err(|_| "local store lock poisoned".to_string())?;
+        let events = store
+            .list_events_by_signer(&active)
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        export_bundle_ndjson(&events, &mut out).map_err(|e| e.to_string())?;
+        String::from_utf8(out).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("export worker failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn import_bundle_string(
+pub async fn import_bundle_string(
     state: State<'_, AppState>,
     ndjson: String,
 ) -> Result<BundleImportSummary, String> {
-    let report = import_bundle_ndjson(ndjson.as_bytes(), BundleImportLimits::default())
-        .map_err(|e| e.to_string())?;
-    let store = state.open_store()?;
-    let mut imported_new = 0usize;
-    for ev in &report.valid_events {
-        if store.put_verified_event(ev).map_err(|e| e.to_string())? {
-            imported_new += 1;
+    let store_handle = state.store_handle();
+    tokio::task::spawn_blocking(move || {
+        // ML-DSA-65 verification runs off the main thread before acquiring the SQLite lock.
+        let report = import_bundle_ndjson(ndjson.as_bytes(), BundleImportLimits::default())
+            .map_err(|e| e.to_string())?;
+        let store = store_handle
+            .lock()
+            .map_err(|_| "local store lock poisoned".to_string())?;
+        let mut imported_new = 0usize;
+        for ev in &report.valid_events {
+            if store.put_verified_event(ev).map_err(|e| e.to_string())? {
+                imported_new += 1;
+            }
         }
-    }
-    Ok(BundleImportSummary {
-        total_lines: report.total_lines,
-        imported_new,
-        valid_count: report.valid_events.len(),
-        duplicate_count: report.duplicate_count,
-        error_count: report.errors.len(),
-        errors: report
-            .errors
-            .into_iter()
-            .take(10)
-            .map(|e| format!("line {}: {}", e.line_number, e.reason))
-            .collect(),
+        Ok(BundleImportSummary {
+            total_lines: report.total_lines,
+            imported_new,
+            valid_count: report.valid_events.len(),
+            duplicate_count: report.duplicate_count,
+            error_count: report.errors.len(),
+            errors: report
+                .errors
+                .into_iter()
+                .take(10)
+                .map(|e| format!("line {}: {}", e.line_number, e.reason))
+                .collect(),
+        })
     })
+    .await
+    .map_err(|e| format!("import worker failed: {e}"))?
 }
 
 pub(crate) async fn deliver_event_to_enabled_relays(

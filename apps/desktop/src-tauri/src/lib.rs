@@ -26,8 +26,8 @@ use commands::relays::{
     remove_relay, save_settings, set_relay_enabled, sync_all_relays,
 };
 use commands::social::{
-    fetch_comments_from_relays, get_author_profiles_map, list_comments, publish_comment,
-    publish_profile, withdraw_comment, withdraw_profile,
+    fetch_comments_from_relays, get_author_profiles_for, get_author_profiles_map, list_comments,
+    publish_comment, publish_profile, withdraw_comment, withdraw_profile,
 };
 use state::AppState;
 
@@ -74,6 +74,7 @@ pub fn run() {
             query_local_publications_page,
             get_local_publication_by_id,
             get_author_profiles_map,
+            get_author_profiles_for,
             publish_profile,
             withdraw_profile,
             list_comments,
